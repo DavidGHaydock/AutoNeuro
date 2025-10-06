@@ -21,10 +21,15 @@ AutoNeuro utilises a closed loop approach that is present in many "[neuro-feedba
 
 AutoNeuro utilises [Bayesian Optimisation](https://www.mit.edu/~gfarina/2024/67220s24_L16_bayesian_optimization/L16.pdf) across a user defined experiment space, and aims to maximise (or minimise) some target metric.
 
+# Quick Start
 
-Hence, any prospective users of this system need to understand that there are three main means by which they can modify the system to investigate their own hypotheses:
-1. A search space
-	- What it is that the user wants to search across in the closed loop system.
-2. A metric to maximise or minimise
-	- What measure it is that the user wants to search the given space with, so they can find where in the given search space the metric is at its maximum or minimum.
-3. The parameters of the system to allow an effective search of the space with the given metric.
+
+
+
+# Cite Us
+
+
+
+This work is a development upon the Automatic Neuroscientist, by Romy Lorenz and colleagues:
+https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
