@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logo.tiff" alt="Project Logo" width="200">
+  <img src="logo.png" alt="Project Logo" width="200">
 </p>
 
 # What is AutoNeuro?
@@ -46,6 +46,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
