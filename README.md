@@ -1,5 +1,3 @@
-![Logo](logo.png)
-
 # What is AutoNeuro?
 
 AutoNeuro is intended as a real-time fMRI analysis system, where the brain is used in a closed loop system. The system uses Bayesian optimisation to intelligently interact with the participant based on a metric response.
@@ -44,6 +42,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
