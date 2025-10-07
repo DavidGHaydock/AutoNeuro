@@ -14,8 +14,8 @@ Create a hypothesis about how you believe the brain works $\rightarrow$
 				Use result to decide what experiment to do next $\rightarrow$
 					Repeat ad infinitum.
 
-AutoNeuro utilises a closed loop approach that is present in many "[neuro-feedback](https://pmc.ncbi.nlm.nih.gov/articles/PMC4892319/)" studies. Brain activity is used in some way to inform the experiment in real-time. This benefits the hypothesis testing in two key ways:
-1. It allows for a searching of a large experimental space. Multiple hypotheses that would have to be tested one after the other in the conventional approach can be searched through in real-time with AutoNeuro.
+AutoNeuro utilises a closed loop approach that is present in many "[neuro-feedback](https://pmc.ncbi.nlm.nih.gov/articles/PMC4892319/)" studies. Brain activity is used in some way to inform the experiment in real-time. This benefits hypothesis testing in two key ways:
+1. It allows for a searching of a large experimental space. Multiple hypotheses that would have to be tested one after the other in the conventional approach can be filtered through in real-time with AutoNeuro to find significant or interesting signals.
 2. Measurement and analysis operate in a closed loop system, meaning that there is less room for human error, and issues such as the reproducibility crisis can better be circumvented.
 
 
@@ -24,7 +24,7 @@ AutoNeuro utilises [Bayesian Optimisation](https://www.mit.edu/~gfarina/2024/672
 # Quick Start
 
 We strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
-Full guide for setup, integrating your own experiments, and an overview of project structure can be found there.
+A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.
 
 Though if you would prefer to mess around with it for yourself without documentation (for whatever reason), you can download the program and simply get started.
 We would recommend creating a [virtual environment](https://docs.python.org/3/library/venv.html), and installing the dependencies listed in `requirements.txt` to avoid conflicts.
@@ -43,6 +43,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
