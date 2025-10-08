@@ -57,7 +57,7 @@ class Config:
     
     task_space_directory: str = "tasks"
     # Set the default path to the JSON task space
-    task_space_json_path: Optional[str] = "tasks/task_space_3d.json"
+    task_space_json_path: Optional[str] = "tasks/task_space.json"
     task_space: Optional[Dict[str, Any]] = None
     
     # Dynamic FC parameters
