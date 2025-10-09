@@ -28,6 +28,8 @@ AutoNeuro utilises [Bayesian Optimisation](https://www.mit.edu/~gfarina/2024/672
 
 # Quick Start
 
+You will need to first download the repository onto your own computer.  
+
 We strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
 A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.
 
@@ -48,6 +50,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
