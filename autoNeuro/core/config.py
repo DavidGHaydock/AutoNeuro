@@ -90,29 +90,7 @@ class Config:
     # Task space parameters (with defaults)
     task_space_json_path: Optional[str] = None
     
-<<<<<<< HEAD
     # Great (Data point) expectations (with defaults)
-=======
-    task_space_directory: str = "tasks"
-    # Set the default path to the JSON task space
-    task_space_json_path: Optional[str] = "tasks/task_space.json"
-    task_space: Optional[Dict[str, Any]] = None
-    
-    # Dynamic FC parameters
-    use_dynamic_fc: bool = False
-    fc_window_size: int = 10
-    fc_step_size: int = 1
-
-    # Metric configuration
-    use_advanced_metrics: bool = False
-    min_timepoints: int = 10
-
-    # Timing validation parameters
-    timing_tolerance: float = 0.1  # Maximum acceptable timing deviation in seconds
-    max_wait_time: float = 5.0    # Maximum time to wait for next data point
-    
-    # Great (Data point) expectations
->>>>>>> cf7e82b213e1a0b891bd748d98fea5d7e78dd969
     points_per_task: Optional[int] = None
     points_per_rest: Optional[int] = None
     expected_total_points: Optional[int] = None
