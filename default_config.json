@@ -71,6 +71,7 @@
         "pre_stimulus_buffer": 3.0,
         "post_stimulus_buffer": 6.0
     },
+
     
     "experiment_axes": ["cognitive_load", "modality_weight", "emotional_intensity"]
 }
