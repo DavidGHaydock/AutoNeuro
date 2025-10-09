@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 import warnings
 import logging
-from psychopy import logging as psychopy_logging
+# from psychopy import logging as psychopy_logging
 
 # Configure warning filters
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -18,9 +18,9 @@ warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 
 warnings.filterwarnings("ignore", message=".*alltrue.*")
 warnings.filterwarnings("ignore", message=".*t of last frame.*")
 
-# Configure PsychoPy logging
-psychopy_logging.console.setLevel(logging.WARNING) #=Ignore...
-psychopy_logging.console.setLevel(logging.ERROR)  #=Panic...
+# # Configure PsychoPy logging
+# psychopy_logging.console.setLevel(logging.WARNING) #=Ignore...
+# psychopy_logging.console.setLevel(logging.ERROR)  #=Panic...
 
 
 # Custom warning handler
@@ -67,11 +67,15 @@ class MainApplication:
         try:
             self.logger.info("Starting application initialization...")
             warning_handler.logger = self.logger
-            # Load configuration (task space is loaded in config)
+            # Load configuration
             self.config = load_config_from_file()
             if not self.config:
                 raise ValueError("Failed to load configuration")
             self.logger.info("Configuration loaded successfully")
+            
+            # Load task space
+            self.config.load_task_space()
+            self.logger.info("Task space loaded successfully")
             # Initialize pipeline with experiment manager
             self.pipeline = Pipeline(self.config, self.base_dir, self.experiment_manager)
             if not self.pipeline:

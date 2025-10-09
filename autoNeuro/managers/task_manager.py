@@ -72,11 +72,9 @@ class TaskManager:
                     for result in bayesian_agent.task_history:
                         history_item = {
                             'task_id': result.task_id,
-                            'cognitive_load': result.cognitive_load,
-                            'modality_weight': result.modality_weight,
-                            'emotional_intensity': result.emotional_intensity,
                             'metric': result.metric,
-                            'timestamp': result.timestamp
+                            'timestamp': result.timestamp,
+                            'experiment_params': result.experiment_params
                         }
                         # Add BO info if available
                         if hasattr(result, 'bo_info') and result.bo_info is not None:

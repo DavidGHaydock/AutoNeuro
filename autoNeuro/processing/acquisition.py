@@ -396,10 +396,8 @@ class DataAcquisition:
             connection.send(None)
     
     
-
-
 # --- Cleanup ---
-
+    
     def cleanup(self) -> None:
         """Clean up resources."""
         try:
@@ -417,15 +415,9 @@ class DataAcquisition:
         except Exception as e:
             self.error_handler.handle_error(e, "acquisition cleanup")
 
-
+# -------------------------------------------------------------
 # Convenience functions for backward compatibility
 def get_base_directory() -> str:
     """Return the base directory of the project."""
     current_dir = os.path.dirname(os.path.abspath(__file__))
     return os.path.abspath(os.path.join(current_dir, "../../"))
-
-
-def establish_connection(config):
-    """Legacy function for establishing connection."""
-    acquisition = DataAcquisition(config)
-    return acquisition.establish_connection()

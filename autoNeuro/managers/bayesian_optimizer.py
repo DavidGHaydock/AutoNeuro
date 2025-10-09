@@ -21,11 +21,9 @@ from utils.error_handling import ErrorHandler
 class TaskResult:
     """Data structure to store task performance results."""
     task_id: str
-    cognitive_load: float
-    modality_weight: float
-    emotional_intensity: float
     metric: float
     timestamp: float
+    experiment_params: Dict[str, float]
     bo_info: Optional[Dict[str, Any]] = None
 
 class BayesianOptimizer:
@@ -79,6 +77,12 @@ class BayesianOptimizer:
         # (Previous: 1e-2 to 50.0 was too wide, calculated bounds 0.3-0.6 might be too restrictive)
         self.kernel_length_scale_bounds = (0.1, 1.0)  # Conservative bounds for 3D task space
         
+        # Get experiment axes from config
+        if not hasattr(config, 'experiment_axes') or not config.experiment_axes:
+            raise ValueError("experiment_axes must be defined in config")
+        self.experiment_axes = config.experiment_axes
+        self.logger.info(f"Using experiment axes: {self.experiment_axes}")
+        
         # Task space analysis
         self._analyze_task_space()
         
@@ -127,13 +131,16 @@ class BayesianOptimizer:
             return
         
         # Create task result with BO information
+        # Extract experiment parameters dynamically
+        experiment_params = {}
+        for axis in self.experiment_axes:
+            experiment_params[axis] = task_data.get(axis, 0.0)
+        
         result = TaskResult(
             task_id=task_id,
-            cognitive_load=task_data.get('cognitive_load', 0.0),
-            modality_weight=task_data.get('modality_weight', 0.0),
-            emotional_intensity=task_data.get('emotional_intensity', 0.0),
             metric=metric,
-            timestamp=timestamp
+            timestamp=timestamp,
+            experiment_params=experiment_params
         )
         
         # Add BO information if available
@@ -159,7 +166,7 @@ class BayesianOptimizer:
         X = []
         y = []
         for result in self.task_history:
-            features = [result.cognitive_load, result.modality_weight, result.emotional_intensity]
+            features = [result.experiment_params[axis] for axis in self.experiment_axes]
             X.append(features)
             y.append(result.metric)
         
@@ -359,11 +366,7 @@ class BayesianOptimizer:
         best_distance = float('inf')
         
         for task in self.tasks:
-            task_point = np.array([
-                task.get('cognitive_load', 0.0),
-                task.get('modality_weight', 0.0),
-                task.get('emotional_intensity', 0.0)
-            ])
+            task_point = np.array([task.get(axis, 0.0) for axis in self.experiment_axes])
             
             distance = np.linalg.norm(continuous_point - task_point)
             if distance < best_distance:

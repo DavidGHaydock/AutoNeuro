@@ -35,6 +35,33 @@ class TaskLoader:
         self.error_handler = ErrorHandler(self.logger)
         self.task_index = self._load_task_index()
         
+    def _map_task_data_to_output_format(self, metadata: Dict[str, Any], stimuli: Dict[str, Any]) -> Dict[str, Any]:
+        """Map task data using hardcoded required fields + configurable experiment axes."""
+        try:
+            # Core fields (always needed by StimPresenter)
+            output_data = {
+                'task_id': metadata.get('task_id'),
+                'variant_id': metadata.get('variant_id'),
+                'type': metadata.get('type'),
+                'description': metadata.get('description'),
+                'duration': metadata.get('duration'),
+                'inter_stimulus_interval': metadata.get('inter_stimulus_interval'),
+                'sequence': stimuli.get('sequence'),
+                'stimulus_files': stimuli.get('files'),
+                'sequence_length': metadata.get('sequence_length')
+            }
+            
+            # Add experiment axes from config
+            experiment_axes = getattr(self.config, 'experiment_axes', [])
+            for axis in experiment_axes:
+                output_data[axis] = metadata.get(axis, None)
+            
+            return output_data
+            
+        except Exception as e:
+            self.error_handler.handle_error(e, "task data mapping")
+            return {}
+        
     def _load_task_index(self) -> Dict[str, Any]:
         """Load the task index file."""
         try:
@@ -102,20 +129,7 @@ class TaskLoader:
             self.logger.debug(f"Stimuli sequence length: {len(stimuli.get('sequence', []))}")
             self.logger.debug(f"Stimuli files length: {len(stimuli.get('files', []))}")
             
-            return {
-                'task_id': metadata['task_id'],
-                'variant_id': metadata['variant_id'],
-                'type': metadata['type'],
-                'description': metadata['description'],
-                'cognitive_load': metadata['cognitive_load'],
-                'modality_weight': metadata['modality_weight'],
-                'emotional_intensity': metadata['emotional_intensity'],
-                'duration': metadata['duration'],
-                'inter_stimulus_interval': metadata['inter_stimulus_interval'],
-                'sequence': stimuli['sequence'],
-                'stimulus_files': stimuli['files'],  # These are now file paths
-                'sequence_length': metadata['sequence_length']
-            }
+            return self._map_task_data_to_output_format(metadata, stimuli)
             
         except Exception as e:
             self.error_handler.handle_error(e, f"task loading for {task_name}")
@@ -225,29 +239,25 @@ class TaskLoader:
             return False
             
     def get_task_statistics(self) -> Dict[str, Any]:
-        """Get statistics about available tasks."""
+        """Get statistics about available tasks using configurable experiment axes."""
         try:
             tasks = self.task_index.get('generated_tasks', [])
             
-            stats = {
-                'total_tasks': len(tasks),
-                'by_type': {},
-                'by_cognitive_load': {},
-                'by_emotional_intensity': {}
-            }
+            stats = {'total_tasks': len(tasks)}
             
+            # Always include type statistics
+            stats['by_type'] = {}
             for task in tasks:
-                # Count by type
                 task_type = task.get('type', 'unknown')
                 stats['by_type'][task_type] = stats['by_type'].get(task_type, 0) + 1
-                
-                # Count by cognitive load
-                cognitive_load = task.get('cognitive_load', 0)
-                stats['by_cognitive_load'][cognitive_load] = stats['by_cognitive_load'].get(cognitive_load, 0) + 1
-                
-                # Count by emotional intensity
-                emotional_intensity = task.get('emotional_intensity', 0)
-                stats['by_emotional_intensity'][emotional_intensity] = stats['by_emotional_intensity'].get(emotional_intensity, 0) + 1
+            
+            # Add statistics for each experiment axis
+            experiment_axes = getattr(self.config, 'experiment_axes', [])
+            for axis in experiment_axes:
+                stats[f'by_{axis}'] = {}
+                for task in tasks:
+                    value = task.get(axis, 'unknown')
+                    stats[f'by_{axis}'][value] = stats[f'by_{axis}'].get(value, 0) + 1
                 
             return stats
             

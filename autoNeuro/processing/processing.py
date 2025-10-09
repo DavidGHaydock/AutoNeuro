@@ -43,6 +43,7 @@ class Preprocessor:
             self.logger.debug(message)
 
 
+
 class FMRIProcessor(Preprocessor):
     def __init__(self, logger=None):
         super().__init__(logger)
@@ -57,7 +58,6 @@ class FMRIProcessor(Preprocessor):
         """
         try:
             self._log_info("Initializing fMRI preprocessing...")
-            config.dimensions = [106, 106, 48]
             mask_in_native_space, image_vol = self.initialise_mask_in_native_space(
                 base_dir, brain, config.mask_img_name, config)
             config.masked_image_in_native_space = mask_in_native_space
@@ -131,13 +131,14 @@ class FMRIProcessor(Preprocessor):
 
     def apply_custom_masks(self, volume_in: ants.ANTsImage, config: Any) -> np.ndarray:
         """
+        This is an example of how to apply custom masks for BOLD metrics. In this case applying speech perception and visual words masks.
         Apply custom Neurosynth masks for BOLD metrics.
         Returns [auditory_mean, visual_mean] for each volume.
         """
         try:
-            # Load custom Neurosynth masks
-            auditory_mask_path = os.path.join(config.base_dir, 'Data', 'mask', 'custom', 'speechPerception_ROI01.nii')
-            visual_mask_path = os.path.join(config.base_dir, 'Data', 'mask', 'custom', 'visualWords_ROI.nii')
+            # Load custom masks
+            auditory_mask_path = config.auditory_mask_path
+            visual_mask_path = config.visual_mask_path
             
             if not os.path.exists(auditory_mask_path) or not os.path.exists(visual_mask_path):
                 self._log_warning(f"Custom masks not found: auditory={auditory_mask_path}, visual={visual_mask_path}")

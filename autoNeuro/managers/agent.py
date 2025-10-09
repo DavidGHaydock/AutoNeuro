@@ -17,6 +17,10 @@ def select_random_task(task_space: Dict[str, Any]) -> str:
     task = random.choice(task_space['tasks'])
     return task.get('id', str(task))
 
+# -------------------------------------------------------------
+# Agent types (Add or change these to add new agent types)
+# -------------------------------------------------------------
+
 def agent_binary(previous_metric: Optional[float], 
                  completed_task_name: str, 
                  completed_task_metric: float, 
@@ -56,6 +60,10 @@ def agent_bayesian(previous_metric: Optional[float],
         agent_logger.info("Falling back to random task selection")
         return select_random_task(config.task_space)
 
+
+# -------------------------------------------------------------
+# This is used by TaskManager.select_task to choose the next task based on the agent type
+# -------------------------------------------------------------
 def choose_next_task(previous_metric: Optional[float], 
                      completed_task_name: str, 
                      completed_task_metric: float, 

@@ -34,6 +34,7 @@ class TimingManager:
     def initialize(self) -> float:
         """Initialize timing tracking"""
         try:
+            # This is returned to the initialisation in the pipeline to track start
             self.start_time = time.time()
             self.last_data_time = self.start_time
             self.logger.info("Timing manager initialized")
