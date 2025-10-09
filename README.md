@@ -44,7 +44,7 @@ The project runs with:
 ```
 python run_experiment.py
 ```
-from the root folder, and configurations (including [offline mode](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment#offline-mode) for testing) are found in `autoNeuro/core/config.py`. Best of luck to you.
+from the root folder, and configurations (including [offline mode](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment#offline-mode) for testing) are found in `tasks/config.json`. Best of luck to you.
 
 # Cite Us
 
@@ -54,6 +54,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*  
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
