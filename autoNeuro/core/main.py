@@ -73,6 +73,9 @@ class MainApplication:
                 raise ValueError("Failed to load configuration")
             self.logger.info("Configuration loaded successfully")
             
+            # put the output results folder into the config
+            self.config.experiment_folder = self.experiment_manager.experiment_folder
+            
             # Load task space
             self.config.load_task_space()
             self.logger.info("Task space loaded successfully")

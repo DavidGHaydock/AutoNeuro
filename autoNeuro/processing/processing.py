@@ -13,6 +13,9 @@ import ants
 from typing import Optional, List, Tuple, Any
 # from nilearn.maskers import NiftiLabelsMasker  # Unused import
 from utils.error_handling import ErrorHandler
+import nibabel as nib
+from nilearn import plotting
+
 
 
 class Preprocessor:
@@ -216,25 +219,24 @@ class FMRIProcessor(Preprocessor):
             self.error_handler.handle_error(e, "mask application")
             raise
 
+
     def initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, config: Any) -> Tuple[ants.ANTsImage, np.ndarray]:
-        """
-        Initialise the mask in native space.
-        Finds the standard image and mask from specified directories,
-        registers the first brain volume to standard space,
-        and applies the inverse transform to bring the mask into native space.
-        """
+        
         try:
-            self._log_info("Initializing mask in native space...")
+            self._log_info("Initialising mask in native space...")
+            
             # Load standard image
             stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
             standard_name = self.folder_image_checker(stand_image_directory)
             standard_image_path = os.path.join(stand_image_directory, standard_name)
             standard_img = ants.image_read(standard_image_path)
+            
             # Load mask image
             mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
             mask_name = self.folder_image_checker(mask_image_directory)
             mask_image_path = os.path.join(mask_image_directory, mask_name)
             mask_img = ants.image_read(mask_image_path)
+    
             # Register to native space
             initial_volume = ants.from_numpy(brain, direction=standard_img.direction, spacing=standard_img.spacing)
             native_to_standard_reg = self.register_and_align_image(brain, standard_img, init_flag=1)
@@ -244,15 +246,43 @@ class FMRIProcessor(Preprocessor):
                 transformlist=native_to_standard_reg['invtransforms'],
                 interpolator='nearestNeighbor'
             )
-            # Store the transform for later use with custom masks
+            
+            # Store transform for later use
             config.native_to_standard_transform = native_to_standard_reg['invtransforms']
-            # Optionally display overlay:
-            # initial_volume.plot(overlay=maskWarped)
+    
+            results_dir = getattr(config, "experiment_folder", base_directory)
+            debug_dir = os.path.join(results_dir, "debug_registration")
+            os.makedirs(debug_dir, exist_ok=True)
+            
+            native_img_path = os.path.join(debug_dir, "native_reference.nii.gz")
+            mask_img_path_out = os.path.join(debug_dir, "mask_in_native_space.nii.gz")
+            png_path = os.path.join(debug_dir, "mask_registration_overlay.png")
+            ants.image_write(initial_volume, native_img_path)
+            ants.image_write(maskWarped, mask_img_path_out)
+            self._log_info(f"Saved native reference: {native_img_path}")
+            self._log_info(f"Saved warped mask: {mask_img_path_out}")
+            
+            # Make a quick PNG overlay using nilearn
+            png_path = os.path.join(debug_dir, "mask_registration_overlay.png")
+            display = plotting.plot_roi(
+                roi_img=mask_img_path_out,
+                bg_img=native_img_path,
+                title="Mask registered from standard → native space",
+                display_mode='ortho',  # axial, sagittal, coronal all at once
+                draw_cross=False,
+                cmap='autumn'
+            )
+            display.savefig(png_path)
+            display.close()
+            self._log_info(f"Saved mask registration overlay PNG: {png_path}")
+            
             self._log_info("Mask initialization completed successfully")
             return maskWarped, initial_volume.numpy()
+        
         except Exception as e:
             self.error_handler.handle_error(e, "mask initialization")
             raise
+
 
     def folder_image_checker(self, folder_path: str) -> str:
         """
