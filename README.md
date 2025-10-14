@@ -35,16 +35,32 @@ git clone https://github.com/Mimbero/AutoNeuro.git
 ```
 or you can download the zip from the GitHub webpage you're on now.
 
-We strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
-A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.
+The project runs in Python 3.10. Following download, navigate to the root folder, and create a virtual environment using your instance of python 3.10:
 
-Though if you would prefer to just mess around with it for yourself without documentation (because you're insane), you can simply get started.
-We would recommend creating a [virtual environment](https://docs.python.org/3/library/venv.html), and installing the dependencies listed in `requirements.txt` to avoid conflicts.
+```
+python3.10 -m venv .venv
+```
+
+Activate the environment:
+
+```
+source .venv/bin/activate
+```
+
+And install dependencies from the requirements list in the project:
+
+```
+pip install -r requirements.txt
+```
+
+For actually running the scripts, we strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
+A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.  
+  
 The project runs with:
 ```
 python run_experiment.py
 ```
-from the root folder, and configurations (including [offline mode](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment#offline-mode) for testing) are found in `tasks/config.json`. Best of luck to you.
+from the root folder, and configurations (including [offline mode](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment#offline-mode) for testing) are found in `default_config.json`.
 
 # Cite Us
 
@@ -54,6 +70,7 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*  
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
 
 
 
