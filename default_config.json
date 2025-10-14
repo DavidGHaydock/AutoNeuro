@@ -49,8 +49,8 @@
         "min_samples_for_gp": 5
     },
     
-    "task_space_directory": "tasks",
-    "task_space_json_path": "tasks/task_space_3d.json",
+    "task_space_directory": "tasks/generated",
+    "task_space_json_path": "tasks/task_space.json",
     "task_space": {},
     "task_space_type": "json",
     

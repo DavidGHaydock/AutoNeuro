@@ -17,7 +17,7 @@ def create_task_index():
         return
     
     index = {
-        'generated_tasks': [],
+        'tasks': [],
         'total_tasks': 0,
         'generation_timestamp': str(Path().cwd())
     }
