@@ -67,7 +67,7 @@ class Pipeline:
         # -----------------------------------------------------
         display = pyglet.canvas.get_display()
         screens = display.get_screens()
-        screen = screens[0]  # TODO: allow choosing screen
+        screen = screens[config.screen_number]
         window_size = (screen.width, screen.height)
         self.persistent_window_manager = PersistentWindowManager(
             window_size,
@@ -117,7 +117,8 @@ class Pipeline:
             brain_connection = self._establish_brain_connection()
             if brain_connection is None:
                 return None
-
+            
+            # get the first volume and do registrations etc for incoming vols
             reference_data = self._initialize_preprocessing(brain_connection)
             if reference_data is None:
                 return None
@@ -172,6 +173,7 @@ class Pipeline:
     def _initialize_preprocessing(self, brain_connection):
         self.logger.info("Initializing data preprocessing...")
         try:
+            # get the first volume and initialise registration and mask etc
             return self.config.preprocessor.initialise(brain_connection, self.base_dir, self.config)
         except Exception as e:
             self.error_handler.log_critical(e, "preprocessing initialization")
@@ -209,7 +211,7 @@ class Pipeline:
         self.logger.info("Experiment tracking started successfully")
 
     # =========================================================
-    # 2. MAIN EXPERIMENT LOOP
+    # 2. MAIN EXPERIMENT LOOP (USES STEPS 3 TO 5)
     # =========================================================
 
     def run(self):
@@ -220,8 +222,8 @@ class Pipeline:
                 if self.quit_requested or self._check_quit_signal():
                     break
 
-                # 2. Acquire next data point
-                data_point = self._get_next_data_point()
+                # 2. Acquire next *preprocessed* data point
+                data_point = self.get_next_data_point()
                 if data_point is None:
                     continue
 
@@ -308,8 +310,9 @@ class Pipeline:
     # 3. DATA ACQUISITION
     # =========================================================
 
-    def _get_next_data_point(self) -> Optional[DataPoint]:
-        """Receive the next data sample from the scanner and preprocess if needed."""
+    def get_next_data_point(self) -> Optional[DataPoint]:
+        """Receive the next data sample from the scanner and preprocess it."""
+        
         try:
             if wait([self.conn1], timeout=1.0):
                 data_received = self.conn1.recv()

@@ -53,7 +53,7 @@ sys.path.append(project_root)
 # ---------------------------------------------------------------------
 # Import project modules
 # ---------------------------------------------------------------------
-from core.config import load_config_from_file
+from core.config import load_config
 from core.pipeline import Pipeline
 from processing.acquisition import get_base_directory
 from utils.error_handling import ErrorHandler
@@ -108,7 +108,7 @@ class MainApplication:
             warning_handler.logger = self.logger
 
             # Step 1: Load experiment configuration
-            self.config = load_config_from_file()
+            self.config = load_config()
             if not self.config:
                 raise ValueError("Failed to load configuration")
             self.logger.info("Configuration loaded successfully")

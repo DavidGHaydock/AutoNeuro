@@ -20,6 +20,7 @@ class TaskLoader:
     """
 
     def __init__(self, config=None, logger=None, tasks_dir: str = None, experiment_manager=None):
+        
         if config is None:
             raise ValueError("Config with base_dir must be provided")
         self.config = config

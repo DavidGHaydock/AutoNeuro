@@ -1,0 +1,71 @@
+
+{
+  "tasks": [
+    {
+      "variant_id": "0back_visual_neutral_variant_3",
+      "task_id": "0back_visual_neutral",
+      "type": "visual",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_visual_neutral_variant_3"
+    },
+    {
+      "variant_id": "0back_visual_neutral_variant_4",
+      "task_id": "0back_visual_neutral",
+      "type": "visual",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_visual_neutral_variant_4"
+    },
+    {
+      "variant_id": "0back_visual_neutral_variant_2",
+      "task_id": "0back_visual_neutral",
+      "type": "visual",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_visual_neutral_variant_2"
+    },
+    {
+      "variant_id": "0back_auditory_neutral_variant_1",
+      "task_id": "0back_auditory_neutral",
+      "type": "auditory",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_auditory_neutral_variant_1"
+    },
+    {
+      "variant_id": "0back_visual_neutral_variant_1",
+      "task_id": "0back_visual_neutral",
+      "type": "visual",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_visual_neutral_variant_1"
+    },
+    {
+      "variant_id": "0back_auditory_neutral_variant_3",
+      "task_id": "0back_auditory_neutral",
+      "type": "auditory",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_auditory_neutral_variant_3"
+    },
+    {
+      "variant_id": "0back_auditory_neutral_variant_4",
+      "task_id": "0back_auditory_neutral",
+      "type": "auditory",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_auditory_neutral_variant_4"
+    },
+    {
+      "variant_id": "0back_auditory_neutral_variant_2",
+      "task_id": "0back_auditory_neutral",
+      "type": "auditory",
+      "cognitive_load": 0.2,
+      "emotional_intensity": 0.1,
+      "path": "generated/0back_auditory_neutral_variant_2"
+    }
+  ],
+  "total_tasks": 8,
+  "generation_timestamp": "/Users/davidhaydock/Documents/AutoNeuro/tasks"
+}

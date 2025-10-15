@@ -6,14 +6,9 @@ Handles all core metric calculations for the pipeline, including:
 - Core distance and threshold calculations
 """
 
-from typing import Optional, List, Tuple
+from typing import List
 import numpy as np
 from utils.error_handling import ErrorHandler
-try:
-    from nilearn.connectome import ConnectivityMeasure
-    NILEARN_AVAILABLE = True
-except ImportError:
-    NILEARN_AVAILABLE = False
 
 
 class MetricsCalculator:
@@ -63,7 +58,8 @@ class MetricsCalculator:
             raise
 
 # -------------------------------------------------------------
-# METRIC FUNCTIONS (Add or change these to add new metrics - specify changes above)
+# METRIC FUNCTIONS (Add or change these to add new metrics
+# - specify changes in the elif train in "compute_target_metric" above)
 # -------------------------------------------------------------
 
     def compute_mean_bold(self, data: np.ndarray) -> float:
