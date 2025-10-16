@@ -57,21 +57,19 @@ class Pipeline:
     # =========================================================
 
     def __init__(self, config, base_dir, experiment_manager, experiment_folder, task_space):
+        
         self.config = config
         self.base_dir = base_dir
         self.experiment_manager = experiment_manager
         self.experiment_folder = experiment_folder
         self.task_space = task_space
         
-        self.preprocessor = FMRIProcessor(logger=self.data_logger)
-        self.preproc_state = None
-        
         self.init_time = None
         self.conn1 = None
         self.next_task_name_chosen_by_agent: Optional[str] = None
         self.metric_from_prior_task: Optional[float] = None
         self.quit_requested = False
-
+        
         # -----------------------------------------------------
         # Display initialisation
         # -----------------------------------------------------
@@ -112,6 +110,9 @@ class Pipeline:
         # -----------------------------------------------------
         # Data acquisition and preprocessing
         # -----------------------------------------------------
+        self.preprocessor = FMRIProcessor(logger=self.data_logger)
+        self.preproc_state = None
+        
         if self.preprocessor:
             self.preprocessor.logger = self.data_logger
             if hasattr(self.preprocessor, 'error_handler') and self.preprocessor.error_handler:
@@ -120,7 +121,8 @@ class Pipeline:
         self.acquisition = DataAcquisition(
             self.config, logger=self.data_logger, experiment_manager=experiment_manager
         )
-
+        
+        
     # =========================================================
     # 1.1 INITIALISATION ROUTINE
     # =========================================================
@@ -190,12 +192,11 @@ class Pipeline:
 
     def _initialize_preprocessing(self, brain_connection):
         self.logger.info("Initializing data preprocessing...")
+        
         try:
             initial_volume, self.preproc_state = self.preprocessor.initialise(
                 brain_connection,
                 base_dir=self.base_dir,
-                mask_img_name=self.config.mask_img_name,
-                stand_img_name=self.config.stand_img_name,
                 experiment_folder=self.experiment_manager.experiment_folder
             )
             return initial_volume
@@ -219,11 +220,9 @@ class Pipeline:
 
     def _create_initial_data_point(self, reference_data):
         self.logger.info("Creating initial data point...")
-        preproc = self.preprocessor or self.config.preprocessor
-        if self.config.modality.lower() == 'fmri':
-            processed = preproc.preprocess(reference_data, self.config)
-        else:
-            processed = reference_data
+        preproc = self.preprocessor
+        
+        processed = preproc.preprocess(reference_data, self.preproc_state)
 
         return DataPoint(
             timestamp=self.timing_manager.start_time,

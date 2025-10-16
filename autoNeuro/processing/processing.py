@@ -54,8 +54,7 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # INITIALISATION (first volume)
     # -------------------------------------------------------------------------
-    def initialise(self, brain: np.ndarray, base_dir: str, 
-                   mask_img_name=None, stand_img_name=None, experiment_folder=None) -> Tuple[np.ndarray, dict]:
+    def initialise(self, brain: np.ndarray, base_dir: str, experiment_folder=None) -> Tuple[np.ndarray, dict]:
         """
         Initialises fMRI preprocessing:
           - Registers standard mask into native space.
@@ -77,6 +76,13 @@ class FMRIProcessor(Preprocessor):
             
             # Save the native reference for clarity/QA
             ants.image_write(epi_first_vol, os.path.join(debug_dir, "native_first_vol.nii.gz"))
+            
+            
+            mask_image_directory = os.path.join(base_dir, 'Data', 'mask')
+            self.mask_img_name = self.folder_image_checker(mask_image_directory)
+            
+            stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
+            self.stand_img_name = self.folder_image_checker(stand_image_directory)
 
             # ----------------------------------------------------------------
             # 1. Skull-strip the first volume
@@ -98,8 +104,8 @@ class FMRIProcessor(Preprocessor):
             parcel_in_native, img_vol = self.initialise_mask_in_native_space(
                 base_directory=base_dir,
                 brain=stripped_native.numpy(),
-                mask_name=mask_img_name,
-                standard_name=stand_img_name,
+                mask_name=self.mask_img_name,
+                standard_name=self.stand_img_name,
                 save_dir=debug_dir
             )
 
@@ -137,16 +143,13 @@ class FMRIProcessor(Preprocessor):
             preproc_state = {
                 "native_space_ref": stripped_native,
                 "parcel_brain_mask_native": parcel_brain_native_img,
-                "mask_img_name": mask_img_name,
-                "stand_img_name": stand_img_name,
+                "mask_img_name": self.mask_img_name,
+                "stand_img_name": self.stand_img_name,
                 "native_to_standard_transform": None  # will be set below
             }
 
             # Register to standard space for ROI extraction
-            stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
-            if not stand_img_name:
-                stand_img_name = self.folder_image_checker(stand_image_directory)
-            standard_img = ants.image_read(os.path.join(stand_image_directory, stand_img_name))
+            standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
             native_to_standard_reg = self.register_and_align_image(stripped_native.numpy(), standard_img, init_flag=1)
             preproc_state["native_to_standard_transform"] = native_to_standard_reg['invtransforms']
 
@@ -303,18 +306,13 @@ class FMRIProcessor(Preprocessor):
         try:
             self._log_info("Initialising mask in native space...")
 
-            # Load standard image
-            stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
-            if not standard_name:
-                standard_name = self.folder_image_checker(stand_image_directory)
-            standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
-
             # Load mask image
             mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
-            if not mask_name:
-                mask_name = self.folder_image_checker(mask_image_directory)
-            mask_img = ants.image_read(os.path.join(mask_image_directory, mask_name))
-
+            mask_img = ants.image_read(os.path.join(mask_image_directory, self.mask_img_name))
+            # load standard image
+            stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
+            standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
+            
             # Register to native space
             initial_volume = ants.from_numpy(brain, direction=standard_img.direction, spacing=standard_img.spacing)
             native_to_standard_reg = self.register_and_align_image(brain, standard_img, init_flag=1)
@@ -359,19 +357,24 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     def folder_image_checker(self, folder_path: str) -> str:
         """
-        Checks that exactly one image file exists in the folder and returns its filename.
+        Checks that exactly one image file exists in the folder and returns its filename (not full path).
         """
         try:
             image_extensions = ['.nii', '.nii.gz', '.nrrd', '.mgz', '.mha', '.mhd', '.dcm']
             image_files = []
             for ext in image_extensions:
                 image_files.extend(glob.glob(os.path.join(folder_path, f'*{ext}')))
+            
             if len(image_files) == 0:
                 raise ValueError(f"No image files found in folder: {folder_path}")
             if len(image_files) > 1:
                 raise ValueError(f"Multiple image files found in folder: {folder_path}. Files: {image_files}")
-            self._log_debug(f"Found image file: {image_files[0]}")
-            return image_files[0]
+            
+            filename = os.path.basename(image_files[0])
+            self._log_debug(f"Found image file: {filename}")
+            return filename
+    
         except Exception as e:
             self.error_handler.handle_error(e, "image file checking")
             raise
+    

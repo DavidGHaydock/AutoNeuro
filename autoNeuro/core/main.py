@@ -43,7 +43,6 @@ sys.path.append(project_root)
 # ---------------------------------------------------------------------
 from core.config import config
 from core.pipeline import Pipeline
-from processing.acquisition import get_base_directory
 from utils.error_handling import ErrorHandler
 from utils.experiment_manager import ExperimentManager
 
@@ -90,7 +89,7 @@ class MainApplication:
     def __init__(self):
         """Initialize core components and logging."""
         # Determine base directory for experiment data/output
-        self.base_dir = get_base_directory()
+        self.base_dir = config.base_dir
 
         # Initialise experiment manager first (sets up logging, IDs, etc.)
         self.experiment_manager = ExperimentManager(self.base_dir)

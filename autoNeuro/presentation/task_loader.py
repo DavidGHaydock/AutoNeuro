@@ -9,7 +9,7 @@ import os
 import json
 import random
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 from utils.error_handling import ErrorHandler
 # from utils.logging_utils import LoggerSetup  # Remove this import if not used elsewhere
 
@@ -21,15 +21,16 @@ class TaskLoader:
 
     def __init__(self, config=None, logger=None, tasks_dir: str = None, experiment_manager=None):
         
+        self.config = config
         if config is None:
             raise ValueError("Config with base_dir must be provided")
-        self.config = config
-        elif config:
-            self.tasks_dir = Path(config.task_space_directory)
-        else:
+        elif self.config.task_space_directory is None:
             self.tasks_dir = Path(self.config.base_dir) / "tasks"
             self.logger.warning(
                 f"Task directory was not passed to TaskLoader: assuming task directory is {self.task_dir}")
+        else:
+            self.tasks_dir = Path(self.config.task_space_directory)
+        
         if experiment_manager is not None:
             self.logger = experiment_manager.setup_logging_for_component(
                 "TaskLoader")

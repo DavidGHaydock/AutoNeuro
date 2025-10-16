@@ -9,6 +9,7 @@ from typing import Optional, Any, Dict, List
 @dataclass
 class Config:
     # Core experiment parameters
+    modality='fmri'
     offline_mode: bool = True
     base_dir: str = "."
     experiment_duration: float = 1200.0
@@ -75,17 +76,9 @@ class Config:
 
     def validate(self):
         """Quick validation for required fields."""
-        if self.modality.lower() == "fmri":
-            if self.tr_in_seconds is None or self.n_dummy_trs is None:
-                raise ValueError("FMRI config requires tr_in_seconds and n_dummy_trs")
-        elif self.modality.lower() == "eeg":
-            if (
-                self.eeg_sampling_rate is None
-                or self.eeg_window_size is None
-                or self.eeg_channels is None
-            ):
-                raise ValueError("EEG config requires eeg_sampling_rate, eeg_window_size, eeg_channels")
-        # Add more checks as needed
+        if self.tr_in_seconds is None or self.n_dummy_trs is None:
+            raise ValueError("FMRI config requires tr_in_seconds and n_dummy_trs")
+        # TODO add more checks
 
 # Instantiate a global config object below.
 # Users can edit the values here or add new fields above as needed.
