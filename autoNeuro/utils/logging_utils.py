@@ -8,9 +8,6 @@ No other component should create loggers directly.
 
 import os
 import logging
-from datetime import datetime
-from pathlib import Path
-from typing import Optional
 
 
 class CarriageReturnFormatter(logging.Formatter):

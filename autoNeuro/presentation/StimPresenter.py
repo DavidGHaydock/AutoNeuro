@@ -13,15 +13,10 @@ Usage:
 
 import pyglet
 import pyglet.media
-from pyglet.window import key
-import time
 import os
-from typing import Dict, Any, Optional, Tuple, List
+from typing import Dict, Any, List
 # from utils.logging_utils import LoggerSetup # Remove this import if not used elsewhere
-from io import BytesIO
-import numpy as np
 from multiprocessing import Process, Pipe
-import traceback
 from presentation.feedback_handler import SimpleFeedbackHandler
 from utils.error_handling import ErrorHandler
 
@@ -165,12 +160,9 @@ class StimPresenter:
 
         self._state = 'idle'  # 'instructions', 'stimulus', 'done'
         self._instructions = ''
-        self._stimulus_sequence = []
-        self._current_index = 0
-        self._stimulus_start_time = None
 
         # Timing parameters - now configurable from config
-        if config and hasattr(config, 'stimulus_timing') and config.stimulus_timing is not None:
+        if config and hasattr(config, 'stimulus_timing') and config.stimulus_timing is not None: # TODO: the stimulus timings need to come from the metadata loaded in on the task design, not from some  arbitrary duration defined in the config
             timing = config.stimulus_timing
             self._instruction_duration = timing.get(
                 'instruction_duration', 8.0)  # New epilepsy-friendly timing
@@ -194,7 +186,6 @@ class StimPresenter:
         self._total_duration = None
         self._task_type = None  # 'visual', 'auditory', or 'rest'
         self._start_time = None
-        self._task_sequence = []  # Store task sequence for logging
         self._audio_conn = None  # Connection to audio process
         self._audio_process = None  # Audio process handle
 
@@ -235,7 +226,7 @@ class StimPresenter:
 
             # Calculate total duration needed
             if self._task_type == 'rest':
-                self._total_duration = self.config.rest_duration
+                self._total_duration = self.config.rest_duration # TODO: rest duration can also be in task design per block
             else:  # Both visual and auditory use the same timing structure
                 n_stimuli = len(task.get('sequence', []))
                 self._total_duration = (
@@ -311,7 +302,7 @@ class StimPresenter:
                 'task_id': task.get('task_id', 'unknown'),
                 'variant_id': task.get('variant_id', 'unknown'),
                 # Use config duration instead of task metadata
-                'duration': self.config.task_duration,
+                'duration': self.config.task_duration, # TODO: task duration should be based on stimuli in folder, not on arbitrary config value
                 'instruction_duration': self._instruction_duration,
                 'stimulus_duration': self._stimulus_duration,
                 'isi_duration': self._isi_duration,
@@ -540,7 +531,7 @@ class StimPresenter:
 
     def _generate_burn_in_presentation_plan(self, task: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Generate a presentation plan for burn-in display."""
-        duration = getattr(self.config, 'burn_in_duration', 5.0)
+        duration = getattr(self.config, 'burn_in_duration', 5.0) # TODO: what is called "burn in" here is actually the dummy volume collection. Real burn-in happens naturally during the first few volumes in when the agent is choosing random points before training
         return [
             {
                 'type': 'burn_in',
@@ -574,8 +565,7 @@ class StimPresenter:
 
             # Reset state
             self._state = 'idle'
-            self._current_index = 0
-            self._stimulus_start_time = None
+
             self._start_time = None
             self._total_duration = None
             self._task_type = None

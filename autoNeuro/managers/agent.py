@@ -8,6 +8,7 @@ import random
 from typing import Dict, Any, Optional
 import numpy as np
 import logging
+
 from managers.bayesian_optimizer import get_bayesian_agent
 
 def select_random_task(task_space: Dict[str, Any]) -> str:

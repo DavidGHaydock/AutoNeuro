@@ -1,0 +1,67 @@
+autoNeuro/core/config.py:51: unused variable 'n_dummy_trs' (60% confidence)
+autoNeuro/core/config.py:95: unused variable 'max_missing_points' (60% confidence)
+autoNeuro/core/config.py:96: unused variable 'timing_recovery_threshold' (60% confidence)
+autoNeuro/core/config.py:97: unused variable 'skip_advanced_metrics_threshold' (60% confidence)
+autoNeuro/core/config.py:132: unused variable 'eeg_info_port' (60% confidence)
+autoNeuro/core/config.py:133: unused variable 'eeg_event_port' (60% confidence)
+autoNeuro/core/config.py:162: unused variable 'max_missing_points' (60% confidence)
+autoNeuro/core/config.py:163: unused variable 'timing_recovery_threshold' (60% confidence)
+autoNeuro/core/config.py:164: unused variable 'skip_advanced_metrics_threshold' (60% confidence)
+autoNeuro/core/config.py:167: unused variable 'n_dummy_trs' (60% confidence)
+autoNeuro/core/config.py:174: unused variable 'eeg_info_port' (60% confidence)
+autoNeuro/core/config.py:175: unused variable 'eeg_event_port' (60% confidence)
+
+autoNeuro/core/data_structures.py:28: unused variable 'presentation_started' (60% confidence)
+autoNeuro/core/data_structures.py:29: unused variable 'feedback_collected' (60% confidence)
+
+autoNeuro/managers/bayesian_optimizer.py:477: unused method 'get_best_result' (60% confidence)
+
+autoNeuro/managers/block_manager.py:67: unused attribute '_presentation_started' (60% confidence)
+autoNeuro/managers/block_manager.py:68: unused attribute '_presentation_completed' (60% confidence)
+autoNeuro/managers/block_manager.py:135: unused attribute '_presentation_started' (60% confidence)
+autoNeuro/managers/block_manager.py:136: unused attribute 'presentation_started' (60% confidence)
+autoNeuro/managers/block_manager.py:229: unused attribute 'presentation_started' (60% confidence)
+autoNeuro/managers/block_manager.py:257: unused attribute 'feedback_collected' (60% confidence)
+autoNeuro/managers/block_manager.py:279: unused method 'update_block_metric' (60% confidence)
+autoNeuro/managers/block_manager.py:285: unused attribute 'last_metric' (60% confidence)
+autoNeuro/managers/block_manager.py:310: unused method 'get_block_history' (60% confidence)
+
+autoNeuro/presentation/feedback_handler.py:49: unused method 'stop_task' (60% confidence)
+autoNeuro/presentation/feedback_handler.py:85: unused method 'is_task_active' (60% confidence)
+
+autoNeuro/presentation/persistent_window_manager.py:341: unused method 'on_draw' (60% confidence)
+autoNeuro/presentation/persistent_window_manager.py:423: unused variable 'temp_label' (60% confidence)
+
+autoNeuro/presentation/StimPresenter.py:168: unused attribute '_stimulus_sequence' (60% confidence)
+autoNeuro/presentation/StimPresenter.py:169: unused attribute '_current_index' (60% confidence)
+autoNeuro/presentation/StimPresenter.py:170: unused attribute '_stimulus_start_time' (60% confidence)
+autoNeuro/presentation/StimPresenter.py:197: unused attribute '_task_sequence' (60% confidence)
+autoNeuro/presentation/StimPresenter.py:577: unused attribute '_current_index' (60% confidence)
+autoNeuro/presentation/StimPresenter.py:578: unused attribute '_stimulus_start_time' (60% confidence)
+
+autoNeuro/presentation/task_loader.py:96: unused method 'get_random_task' (60% confidence)
+autoNeuro/presentation/task_loader.py:158: unused method 'get_tasks_by_criteria' (60% confidence)
+autoNeuro/presentation/task_loader.py:236: unused method 'validate_task_files' (60% confidence)
+autoNeuro/presentation/task_loader.py:262: unused method 'get_task_statistics' (60% confidence)
+
+autoNeuro/processing/acquisition.py:307: unused variable 'sub_topic' (60% confidence)
+autoNeuro/processing/acquisition.py:353: unused variable 'sdk_batch_stamps' (60% confidence)
+
+autoNeuro/processing/metrics.py:106: unreachable code after 'try' (100% confidence)
+autoNeuro/processing/metrics.py:191: unused method 'calculate_threshold' (60% confidence)
+autoNeuro/processing/metrics.py:220: unused method 'get_metric_statistics' (60% confidence)
+
+autoNeuro/processing/processing.py:52: unused attribute 'masked_image_in_native_space' (60% confidence)
+autoNeuro/processing/processing.py:76: unused attribute 'native_first_vol' (60% confidence)
+autoNeuro/processing/processing.py:271: unused method 'extract_roi_means' (60% confidence)
+
+autoNeuro/utils/error_handling.py:64: unused method 'reset_recovery_count' (60% confidence)
+autoNeuro/utils/error_handling.py:70: unused method 'get_recovery_attempts' (60% confidence)
+
+autoNeuro/utils/experiment_manager.py:69: unused variable 'experiment_id' (60% confidence)
+autoNeuro/utils/experiment_manager.py:75: unused variable 'total_blocks' (60% confidence)
+autoNeuro/utils/experiment_manager.py:81: unused variable 'bayesian_results' (60% confidence)
+autoNeuro/utils/experiment_manager.py:156: unused method 'get_folder_paths' (60% confidence)
+
+autoNeuro/utils/logging_utils.py:33: unused method 'set_central_logs_dir' (60% confidence)
+autoNeuro/utils/logging_utils.py:78: unused method 'update_log_level' (60% confidence)

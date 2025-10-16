@@ -24,8 +24,6 @@ class TaskLoader:
         if config is None:
             raise ValueError("Config with base_dir must be provided")
         self.config = config
-        if tasks_dir:
-            self.tasks_dir = Path(tasks_dir)
         elif config:
             self.tasks_dir = Path(config.task_space_directory)
         else:
@@ -60,7 +58,7 @@ class TaskLoader:
             }
 
             # Add experiment axes from config
-            experiment_axes = getattr(self.config, 'experiment_axes', [])
+            experiment_axes = getattr(self.config, 'experiment_axes', []) # TODO: this should come from the metadata, task_space, or task_index. Duplicating in the config is unnecessary
             for axis in experiment_axes:
                 output_data[axis] = metadata.get(axis, None)
 
@@ -155,27 +153,6 @@ class TaskLoader:
             self.error_handler.handle_error(e, f"task loading for {task_name}")
             return None
 
-    def get_tasks_by_criteria(self, criteria: Dict[str, Any]) -> List[str]:
-        """Get task variant IDs that match the given criteria."""
-        try:
-            matching_tasks = []
-
-            for task in self.task_index.get('tasks', []):
-                matches = True
-                for key, value in criteria.items():
-                    if key not in task or task[key] != value:
-                        matches = False
-                        break
-
-                if matches:
-                    matching_tasks.append(task['variant_id'])
-
-            return matching_tasks
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "task filtering by criteria")
-            return []
-
     def load_task_stimuli(self, variant_id: str) -> Optional[Dict[str, Any]]:
         """Load task stimuli and metadata for a given variant ID."""
         try:
@@ -232,32 +209,6 @@ class TaskLoader:
         except Exception as e:
             self.error_handler.handle_error(e, "stimulus file loading")
             return {'type': metadata['type'], 'files': [], 'sequence': []}
-
-    def validate_task_files(self, variant_id: str) -> bool:
-        """Check if all files for a task variant exist and are valid."""
-        try:
-            task_data = self.load_task_stimuli(variant_id)
-            if not task_data:
-                return False
-
-            metadata = task_data['metadata']
-            task_dir = Path(metadata.get('path', ''))
-
-            # Check metadata file
-            if not (task_dir / 'metadata.json').exists():
-                return False
-
-            # Check stimulus files
-            for file_path in metadata.get('stimulus_files', []):
-                if not Path(file_path).exists():
-                    return False
-
-            return True
-
-        except Exception as e:
-            self.error_handler.handle_error(
-                e, f"task validation for {variant_id}")
-            return False
 
     def get_task_statistics(self) -> Dict[str, Any]:
         """Get statistics about available tasks using configurable experiment axes."""

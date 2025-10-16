@@ -18,29 +18,17 @@ import warnings
 # ---------------------------------------------------------------------
 # Warning handling configuration
 # ---------------------------------------------------------------------
-# We silence noisy warnings from dependencies and replace the default
-# warning display with a custom handler that logs warnings properly.
-
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 0 to a scalar.*")
 warnings.filterwarnings("ignore", message=".*alltrue.*")
 warnings.filterwarnings("ignore", message=".*t of last frame.*")
 
-
 def warning_handler(message, category, filename, lineno, file=None, line=None):
-    """
-    Custom warning handler that routes warnings into our logger.
-
-    This allows us to capture warnings in log files rather than stdout.
-    """
     if hasattr(warning_handler, 'logger'):
         warning_handler.logger.warning(f"{category.__name__}: {message}")
     else:
-        # fallback to default behavior if logger isn't ready yet
         warnings.showwarning(message, category, filename, lineno, file, line)
 
-
-# Override default warning display
 warnings.showwarning = warning_handler
 
 # ---------------------------------------------------------------------
@@ -53,12 +41,37 @@ sys.path.append(project_root)
 # ---------------------------------------------------------------------
 # Import project modules
 # ---------------------------------------------------------------------
-from core.config import load_config
+from core.config import config
 from core.pipeline import Pipeline
 from processing.acquisition import get_base_directory
 from utils.error_handling import ErrorHandler
 from utils.experiment_manager import ExperimentManager
 
+import json
+
+def load_task_space(task_space_file):
+    """
+    Loads and returns the task space dictionary from a JSON file.
+    """
+    if not os.path.exists(task_space_file):
+        raise FileNotFoundError(
+            f"Task space JSON not found at: {task_space_file}\n"
+            "Check that `task_space_file` is set correctly in your config."
+        )
+    with open(task_space_file, "r") as f:
+        task_space = json.load(f)
+    # Optional validation
+    if "dimensions" not in task_space or "tasks" not in task_space:
+        raise ValueError(
+            f"Invalid task space JSON format in {task_space_file}.\n"
+            "Expected top-level keys: 'dimensions' and 'tasks'."
+        )
+    print(
+        f"Task space loaded from {task_space_file} "
+        f"with {len(task_space['tasks'])} tasks "
+        f"and {len(task_space['dimensions'])} dimensions."
+    )
+    return task_space
 
 # ---------------------------------------------------------------------
 # Main Application Class
@@ -86,8 +99,6 @@ class MainApplication:
         self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")
         self.error_handler = ErrorHandler(self.logger)
 
-        # Placeholders for config and pipeline objects
-        self.config = None
         self.pipeline = None
 
         self.logger.info("MainApplication initialized")
@@ -107,21 +118,29 @@ class MainApplication:
             # Route Python warnings into our logger
             warning_handler.logger = self.logger
 
-            # Step 1: Load experiment configuration
-            self.config = load_config()
+            # Step 1: Load experiment configuration (already imported as config)
+            # Config is now read-only and not mutated.
+            self.config = config
             if not self.config:
                 raise ValueError("Failed to load configuration")
             self.logger.info("Configuration loaded successfully")
 
-            # Step 2: Attach experiment output directory to config
-            self.config.experiment_folder = self.experiment_manager.experiment_folder
+            # Step 2: Get experiment folder from ExperimentManager
+            experiment_folder = self.experiment_manager.experiment_folder
 
             # Step 3: Load task space (stimulus design, etc.)
-            self.config.load_task_space()
+            task_space = load_task_space(self.config.task_space_file)
             self.logger.info("Task space loaded successfully")
 
             # Step 4: Initialize real-time processing pipeline
-            self.pipeline = Pipeline(self.config, self.base_dir, self.experiment_manager)
+            # Pass config, experiment_folder, task_space explicitly
+            self.pipeline = Pipeline(
+                config=self.config,
+                base_dir=self.base_dir,
+                experiment_manager=self.experiment_manager,
+                experiment_folder=experiment_folder,
+                task_space=task_space
+            )
             if not self.pipeline:
                 raise ValueError("Failed to initialise pipeline")
             self.logger.info("Pipeline initialised successfully")
@@ -153,7 +172,7 @@ class MainApplication:
                 raise ValueError("Failed to retrieve initial volume")
 
             # Log the initialisation time if available
-            if self.pipeline.init_time is not None:
+            if hasattr(self.pipeline, "init_time") and self.pipeline.init_time is not None:
                 self.logger.info(f"Initial volume processed at: {self.pipeline.init_time:.3f}s")
 
             # Inform the user that the experiment is live

@@ -46,11 +46,6 @@ class SimpleFeedbackHandler:
             return 'correct'
         return 'incorrect'
     
-    def stop_task(self) -> None:
-        """Stop the task."""
-        self.is_active = False
-        print(f"SimpleFeedbackHandler: Stopped task {self.task_id}")
-    
     def get_results(self) -> Dict[str, Any]:
         """Get the collected results."""
         return {
@@ -81,7 +76,3 @@ class SimpleFeedbackHandler:
             'task_id': self.task_id,
             'variant_id': self.variant_id
         }
-    
-    def is_task_active(self) -> bool:
-        """Check if the task is currently active."""
-        return self.is_active 

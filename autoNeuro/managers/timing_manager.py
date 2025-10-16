@@ -12,6 +12,8 @@ from utils.error_handling import ErrorHandler
 class TimingManager:
     """
     TimingManager requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
+
+    Now only uses config passed at __init__, does not mutate or fetch config from anywhere else.
     """
     def __init__(self, config, logger=None, experiment_manager=None):
         self.config = config
@@ -34,7 +36,6 @@ class TimingManager:
     def initialize(self) -> float:
         """Initialize timing tracking"""
         try:
-            # This is returned to the initialisation in the pipeline to track start
             self.start_time = time.time()
             self.last_data_time = self.start_time
             self.logger.info("Timing manager initialized")
@@ -62,32 +63,32 @@ class TimingManager:
                 return False
 
             deviation = data_point.timestamp - data_point.metadata['expected_time']
-            
+
             if abs(deviation) > self.config.timing_tolerance:
                 self.logger.warning(f"Timing deviation detected: {deviation:.3f}s")
-                
+
                 if deviation > 0:  # running slow
                     if deviation > self.config.timing_tolerance * 10:
                         self.logger.warning("Severe delay - skipping non-critical processing")
                         return True
-                    
+
                 else:  # running fast
                     delay = min(-deviation / 2, self.config.timing_tolerance)
                     time.sleep(delay)
                     self.logger.info(f"Added delay of {delay:.3f}s to correct timing")
-                
+
                 self._recovery_count += 1
-                
+
                 if self._recovery_count > 10:
                     self.logger.error("Multiple recovery attempts failed - resetting timing")
                     self._reset_timing()
                     return True
-                
+
             else:
                 self._recovery_count = 0
-            
+
             return False
-            
+
         except Exception as e:
             self.error_handler.handle_error(e, "timing deviation handling")
             return False
@@ -112,14 +113,14 @@ class TimingManager:
             if self.last_data_time:
                 interval = current_time - self.last_data_time
                 self.timing_stats['data_intervals'].append(interval)
-                
+
                 if len(self.timing_stats['data_intervals']) % 10 == 0:  # Log every 10 updates
                     avg_interval = np.mean(self.timing_stats['data_intervals'][-10:])
                     self.logger.debug(f"Average interval over last 10 points: {avg_interval:.3f}s")
-            
+
             self.timing_stats['processing_times'].append(processing_time)
             self.last_data_time = current_time
-            
+
         except Exception as e:
             self.error_handler.handle_error(e, "timing stats update")
 
@@ -131,14 +132,14 @@ class TimingManager:
                 stats['avg_interval'] = np.mean(self.timing_stats['data_intervals'])
                 stats['std_interval'] = np.std(self.timing_stats['data_intervals'])
                 stats['max_interval'] = max(self.timing_stats['data_intervals'])
-            
+
             if self.timing_stats['processing_times']:
                 stats['avg_processing'] = np.mean(self.timing_stats['processing_times'])
                 stats['max_processing'] = max(self.timing_stats['processing_times'])
                 stats['total_points'] = len(self.timing_stats['processing_times'])
-            
+
             return stats
-            
+
         except Exception as e:
             self.error_handler.handle_error(e, "timing stats retrieval")
             return {}
@@ -149,25 +150,25 @@ class TimingManager:
             stats = self.get_timing_stats()
             if not stats:
                 return True  # Not enough data to determine health
-                
+
             # Check if average interval is within tolerance
             if 'avg_interval' in stats:
-                expected_interval = (1.0 / self.config.eeg_sampling_rate 
-                                  if self.config.modality == 'eeg' 
+                expected_interval = (1.0 / self.config.eeg_sampling_rate
+                                  if self.config.modality == 'eeg'
                                   else self.config.tr_in_seconds)
                 if abs(stats['avg_interval'] - expected_interval) > self.config.timing_tolerance:
                     self.logger.warning(f"Average interval ({stats['avg_interval']:.3f}s) "
                                      f"deviates from expected ({expected_interval:.3f}s)")
                     return False
-            
+
             # Check if processing time is causing delays
             if 'avg_processing' in stats and 'max_processing' in stats:
                 if stats['max_processing'] > self.config.timing_tolerance * 2:
                     self.logger.warning(f"Processing time spike detected: {stats['max_processing']:.3f}s")
                     return False
-            
+
             return True
-            
+
         except Exception as e:
             self.error_handler.handle_error(e, "timing health check")
             return False 

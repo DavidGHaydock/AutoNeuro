@@ -103,31 +103,6 @@ class MetricsCalculator:
             raise
 
 
-        """Compute Shannon entropy of the data."""
-        try:
-            # Clean data
-            if np.isnan(data).any():
-                if self.logger:
-                    self.logger.warning("NaN values detected in Shannon entropy calculation")
-                data = np.nan_to_num(data, nan=0.0)
-
-            # Compute histogram
-            histogram, _ = np.histogram(data.flatten(), bins=50, density=True)
-            histogram = histogram[histogram > 0] # Only use non-zero probabilities
-            histogram = histogram / np.sum(histogram)
-
-            # Calculate entropy
-            entropy_value = -np.sum(histogram * np.log(histogram))
-
-            if self.logger:
-                self.logger.debug(f"Shannon Entropy value: {entropy_value:.3f}")
-
-            return entropy_value
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "shannon entropy computation")
-            raise
-
     def compute_von_neumann_entropy(self, data: np.ndarray) -> float:
         """
         Compute von Neumann entropy from functional connectivity matrix for fMRI data.
@@ -187,36 +162,59 @@ class MetricsCalculator:
         except Exception as e:
             self.error_handler.handle_error(e, "von Neumann entropy computation")
             raise
+        
+    # ----------------------------------------------------
+    # Helper functions for above metrics
+    # ----------------------------------------------------
 
-    def calculate_threshold(self, data: np.ndarray, 
-                           space_limits: tuple = (-1, 1), 
-                           method: str = 'percentile') -> float:
-        """Calculate threshold for significant changes."""
+    def _compute_functional_connectivity(self, data: np.ndarray) -> np.ndarray:
+        """
+        Compute functional connectivity matrix as a Pearson correlation matrix.
+        Args:
+            data: timepoints × regions
+        Returns:
+            fc_matrix: regions × regions correlation matrix
+        """
         try:
-            distances = np.sqrt(np.sum(np.diff(coordinates, axis=0)**2, axis=1))
-            space_range = space_limits[1] - space_limits[0]
-            
-            threshold = None
-            if method == 'percentile':
-                threshold = np.percentile(np.abs(distances), 90)
-            elif method == 'range_fraction':
-                threshold = space_range * 0.1
-            elif method == 'standard_deviation':
-                threshold = np.std(np.abs(distances)) * 2
-            else:
-                raise ValueError(f"Invalid threshold method: {method}")
-
-            self.threshold_history.append(threshold)
-            
-            if self.logger:
-                self.logger.debug(f"Change threshold ({method}): {threshold:.3f}")
-            
-            return threshold
-            
+            # Correlation matrix (regions × regions)
+            fc_matrix = np.corrcoef(data, rowvar=False)
+            return fc_matrix
         except Exception as e:
-            self.error_handler.handle_error(e, "threshold calculation")
-            raise
+            self.error_handler.handle_error(e, "functional connectivity computation")
+            return None
 
+    def _compute_von_neumann_entropy_from_matrix(self, matrix: np.ndarray) -> float:
+        """
+        Compute von Neumann entropy from a symmetric matrix (e.g., correlation matrix).
+        Formula: S = -Σ λ_i log(λ_i)
+        where λ_i are the eigenvalues normalized to sum to 1.
+        """
+        try:
+            # Ensure symmetric matrix
+            matrix = (matrix + matrix.T) / 2.0
+
+            # Compute eigenvalues
+            eigvals = np.linalg.eigvalsh(matrix)
+
+            # Make sure they are non-negative and normalize to a probability distribution
+            eigvals = np.clip(eigvals, a_min=0, a_max=None)
+            if np.sum(eigvals) == 0:
+                self.logger.warning("All eigenvalues are zero in entropy computation")
+                return np.nan
+
+            eigvals = eigvals / np.sum(eigvals)
+
+            # Compute entropy (ignore zeros to avoid log(0))
+            entropy = -np.sum(eigvals * np.log(eigvals + 1e-12))
+            return entropy
+        except Exception as e:
+            self.error_handler.handle_error(e, "von Neumann entropy from matrix")
+            return np.nan
+        
+    # ----------------------------------------------------
+    # Utils
+    # ----------------------------------------------------
+    
     def get_metric_statistics(self) -> dict:
         """Get statistics about computed metrics."""
         try:

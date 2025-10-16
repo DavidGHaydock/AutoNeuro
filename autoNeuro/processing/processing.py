@@ -10,7 +10,7 @@ import os
 import glob
 import numpy as np
 import ants
-from typing import Optional, Tuple, Any
+from typing import Tuple
 from utils.error_handling import ErrorHandler
 import nibabel as nib
 from nilearn import plotting
@@ -29,10 +29,10 @@ class Preprocessor:
             self.logger = logger
         self.error_handler = ErrorHandler(self.logger)
 
-    def initialise(self, data: np.ndarray, base_dir: str, config: Any) -> np.ndarray:
+    def initialise(self, data: np.ndarray, base_dir: str, **kwargs) -> Tuple[np.ndarray, dict]:
         raise NotImplementedError
     
-    def preprocess(self, data: np.ndarray, config: Any) -> np.ndarray:
+    def preprocess(self, data: np.ndarray, preproc_state: dict) -> np.ndarray:
         raise NotImplementedError
 
     def _log_info(self, message: str) -> None:
@@ -49,34 +49,35 @@ class Preprocessor:
 class FMRIProcessor(Preprocessor):
     def __init__(self, logger=None):
         super().__init__(logger)
-        self.masked_image_in_native_space = None
-        self.parcel_brain_mask_native = None  # final mask to apply to all volumes
+        # self.parcel_brain_mask_native = None  # Remove instance state; use preproc_state dict instead
 
     # -------------------------------------------------------------------------
     # INITIALISATION (first volume)
     # -------------------------------------------------------------------------
-    def initialise(self, brain: np.ndarray, base_dir: str, config: Any) -> np.ndarray:
+    def initialise(self, brain: np.ndarray, base_dir: str, 
+                   mask_img_name=None, stand_img_name=None, experiment_folder=None) -> Tuple[np.ndarray, dict]:
         """
         Initialises fMRI preprocessing:
           - Registers standard mask into native space.
           - Skull strips the first EPI volume.
           - Combines skull mask with parcel mask.
           - Saves final mask for use on all subsequent volumes.
+        Returns: tuple (img_vol, preproc_state_dict)
         """
         try:
             self._log_info("Initialising fMRI preprocessing...")
-            
+
             # Prepare debug/QA dir
-            results_dir = getattr(config, "experiment_folder", base_dir)
+            results_dir = experiment_folder if experiment_folder is not None else base_dir
             debug_dir = os.path.join(results_dir, "debug_preprocessing")
             os.makedirs(debug_dir, exist_ok=True)
-            
+
             # make the first volume an ants object for saving
             epi_first_vol = ants.from_numpy(brain)
-            self.native_first_vol = epi_first_vol
+            
             # Save the native reference for clarity/QA
             ants.image_write(epi_first_vol, os.path.join(debug_dir, "native_first_vol.nii.gz"))
-            
+
             # ----------------------------------------------------------------
             # 1. Skull-strip the first volume
             # ----------------------------------------------------------------
@@ -86,27 +87,22 @@ class FMRIProcessor(Preprocessor):
                                              spacing=epi_first_vol.spacing,
                                              direction=epi_first_vol.direction)
             ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
- 
+
             # Save a QA of the skull-stripped volume (mask applied)
             stripped_native = epi_first_vol * brain_mask_img
-            # save for qa
             ants.image_write(stripped_native, os.path.join(debug_dir, "first_vol_stripped.nii.gz"))
-            
-            # IMPORTANT - stores the reference initial volume for subsequent
-            # volumes to be registered to!
-            config.native_space_ref = stripped_native
-            
+
             # ----------------------------------------------------------------
             # 2. Register standard parcel mask into native skull stripped space
             # ----------------------------------------------------------------
             parcel_in_native, img_vol = self.initialise_mask_in_native_space(
                 base_directory=base_dir,
                 brain=stripped_native.numpy(),
-                mask_name=getattr(config, "mask_img_name", None),
-                save_dir=debug_dir,
-                config=config
+                mask_name=mask_img_name,
+                standard_name=stand_img_name,
+                save_dir=debug_dir
             )
-            
+
             # ----------------------------------------------------------------
             # 3. Apply brain mask to parcel mask to be sure of no overhang
             # ----------------------------------------------------------------
@@ -117,7 +113,7 @@ class FMRIProcessor(Preprocessor):
                 spacing=parcel_in_native.spacing,
                 direction=parcel_in_native.direction
             )
-            
+
             # save out parcel mask in native space
             ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
             ants.image_write(parcel_brain_native_img, os.path.join(debug_dir, "parcel_brain_mask_native.nii.gz"))
@@ -137,14 +133,25 @@ class FMRIProcessor(Preprocessor):
             display.close()
             self._log_info(f"Saved mask overlay PNG: {png_path}")
 
-            # Store final mask for all subsequent volumes
-            self.parcel_brain_mask_native = parcel_brain_native_img
-            
-            ## IMPORTANT - stores the parcel mask for subsequent volumes
-            config.parcel_brain_mask_native = parcel_brain_native_img
+            # Save all necessary state for subsequent volumes
+            preproc_state = {
+                "native_space_ref": stripped_native,
+                "parcel_brain_mask_native": parcel_brain_native_img,
+                "mask_img_name": mask_img_name,
+                "stand_img_name": stand_img_name,
+                "native_to_standard_transform": None  # will be set below
+            }
+
+            # Register to standard space for ROI extraction
+            stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
+            if not stand_img_name:
+                stand_img_name = self.folder_image_checker(stand_image_directory)
+            standard_img = ants.image_read(os.path.join(stand_image_directory, stand_img_name))
+            native_to_standard_reg = self.register_and_align_image(stripped_native.numpy(), standard_img, init_flag=1)
+            preproc_state["native_to_standard_transform"] = native_to_standard_reg['invtransforms']
 
             self._log_info("fMRI preprocessing initialised successfully")
-            return img_vol
+            return img_vol, preproc_state
         except Exception as e:
             self.error_handler.log_critical(e, "fMRI initialisation")
             raise
@@ -152,31 +159,36 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # REAL-TIME PREPROCESSING (subsequent volumes)
     # -------------------------------------------------------------------------
-    def preprocess(self, raw_data: np.ndarray, config: Any) -> np.ndarray:
+    def preprocess(self, raw_data: np.ndarray, preproc_state: dict) -> np.ndarray:
         """
         Preprocess subsequent volumes:
           - Registers new volume to native space.
           - Applies precomputed parcel+brain mask.
+        Args:
+            raw_data: new incoming volume as np.ndarray
+            preproc_state: dict with keys 'native_space_ref', 'parcel_brain_mask_native', etc.
+        Returns:
+            Masked volume as np.ndarray
         """
         try:
             self._log_debug("Starting fMRI preprocessing...")
 
+            native_space_ref = preproc_state["native_space_ref"]
+            parcel_brain_mask_native = preproc_state["parcel_brain_mask_native"]
+
             # ----------------------------------------------------------------
             # 1. Register and align new volume to initial volume
             # ----------------------------------------------------------------
-            
-            # register with rigid body transform
             registration = self.register_and_align_image(
-                raw_data, config.native_space_ref, init_flag=0
+                raw_data, native_space_ref, init_flag=0
             )
             moving = ants.from_numpy(
                 raw_data,
-                spacing=config.native_space_ref.spacing,
-                direction=config.native_space_ref.direction
+                spacing=native_space_ref.spacing,
+                direction=native_space_ref.direction
             )
-            # 
             vol_in_native = ants.apply_transforms(
-                fixed=config.native_space_ref,
+                fixed=native_space_ref,
                 moving=moving,
                 transformlist=registration['invtransforms'],
                 interpolator='nearestNeighbor'
@@ -185,12 +197,8 @@ class FMRIProcessor(Preprocessor):
             # ----------------------------------------------------------------
             # 2. Apply the brain mask to this volume
             # ----------------------------------------------------------------
-            if hasattr(config, "parcel_brain_mask_native"):
-                masked_vol = vol_in_native.numpy() * (config.parcel_brain_mask_native.numpy() > 0)
-            else:
-                self._log_warning("No parcel+brain mask available; returning unmasked volume.")
-                masked_vol = vol_in_native.numpy()
-                
+            masked_vol = vol_in_native.numpy() * (parcel_brain_mask_native.numpy() > 0)
+            
             self._log_debug("fMRI preprocessing completed successfully")
             return masked_vol
 
@@ -267,7 +275,7 @@ class FMRIProcessor(Preprocessor):
             self.error_handler.handle_error(e, "mask application")
             raise
 
-    def extract_roi_means(self, volume_in, roi_masks, config):
+    def extract_roi_means(self, volume_in, roi_masks, preproc_state):
         """
         Extract mean signal from one or more ROI masks.
         """
@@ -277,7 +285,7 @@ class FMRIProcessor(Preprocessor):
             mask_native = ants.apply_transforms(
                 fixed=volume_in,
                 moving=mask,
-                transformlist=config.native_to_standard_transform,
+                transformlist=preproc_state["native_to_standard_transform"],
                 interpolator='nearestNeighbor'
             )
             roi_voxels = volume_in.numpy()[mask_native.numpy() > 0]
@@ -287,7 +295,7 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # PARCEL/ROI MASK INITIALISATION (standard → native)
     # -------------------------------------------------------------------------
-    def initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, save_dir: str, config: Any) -> Tuple[ants.ANTsImage, np.ndarray]:
+    def initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, standard_name: str, save_dir: str) -> Tuple[ants.ANTsImage, np.ndarray]:
         """
         Register standard space image and mask into native EPI space.
         Returns the warped mask and the first volume as an ANTs image.
@@ -297,12 +305,14 @@ class FMRIProcessor(Preprocessor):
 
             # Load standard image
             stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
-            standard_name = self.folder_image_checker(stand_image_directory)
+            if not standard_name:
+                standard_name = self.folder_image_checker(stand_image_directory)
             standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
 
             # Load mask image
             mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
-            mask_name = self.folder_image_checker(mask_image_directory)
+            if not mask_name:
+                mask_name = self.folder_image_checker(mask_image_directory)
             mask_img = ants.image_read(os.path.join(mask_image_directory, mask_name))
 
             # Register to native space
@@ -314,9 +324,7 @@ class FMRIProcessor(Preprocessor):
                 transformlist=native_to_standard_reg['invtransforms'],
                 interpolator='nearestNeighbor'
             )
-            
-            config.native_to_standard_transform = native_to_standard_reg['invtransforms']
-            
+
             native_img_path = os.path.join(save_dir, "native_reference.nii.gz")
             mask_img_path_out = os.path.join(save_dir, "mask_in_native_space.nii.gz")
             ants.image_write(initial_volume, native_img_path)
@@ -367,126 +375,3 @@ class FMRIProcessor(Preprocessor):
         except Exception as e:
             self.error_handler.handle_error(e, "image file checking")
             raise
-
-
-
-class EEGProcessor(Preprocessor):
-    """EEG preprocessing implementation."""
-    def __init__(self, logger=None):
-        super().__init__(logger)
-        self.sampling_rate: Optional[float] = None
-        self.n_channels: Optional[int] = None
-        self.filters = {}
-
-    def initialise(self, data: np.ndarray, base_dir: str, config: Any) -> np.ndarray:
-        """Initialize EEG preprocessing."""
-        try:
-            self._log_info("Initializing EEG preprocessing...")
-            self.sampling_rate = config.eeg_sampling_rate
-            self.n_channels = config.eeg_channels
-            
-            # Initialize filters if needed
-            if hasattr(config, 'low_freq') and hasattr(config, 'high_freq'):
-                self._initialize_filters(config.low_freq, config.high_freq)
-            
-            self._log_info("EEG preprocessing initialized successfully")
-            return data
-            
-        except Exception as e:
-            self.error_handler.handle_error(e, "EEG initialization")
-            raise
-    
-    def preprocess(self, data: np.ndarray, config: Any) -> np.ndarray:
-        """Preprocess EEG data, including channel selection using a slice rule."""
-        try:
-            original_shape = data.shape
-            # Debug: Check if this is block-level or point-level preprocessing
-            if data.shape[0] > 1000:  # Block-level preprocessing (many timepoints)
-                self.logger.info(f"BLOCK-LEVEL EEG preprocessing for data shape: {original_shape}")
-
-            self._log_debug(f"Starting EEG preprocessing for data shape: {original_shape}")
-            
-            # --- Channel Selection using Slice Rule ---
-            slice_rule = config.eeg_channel_slice_rule
-            
-            if slice_rule:
-                self.logger.debug(f"Attempting to apply channel slice rule: '{slice_rule}'")
-                try:
-                    # Basic parsing for 'start:stop' format
-                    parts = slice_rule.split(':')
-                    if len(parts) > 2:
-                        raise ValueError("Slice rule can have at most one colon (e.g., 'start:stop')")
-                        
-                    start_str = parts[0].strip()
-                    stop_str = parts[1].strip() if len(parts) > 1 else ''
-
-                    # Convert parts to integers or None if empty
-                    start = int(start_str) if start_str else None
-                    stop = int(stop_str) if stop_str else None
-
-                    # Create the slice object
-                    channel_slice = slice(start, stop)
-                    
-                    # Apply the slice (assuming data shape is (channels, timepoints))
-                    data = data[channel_slice, :]
-                    self.logger.debug(f"Data shape after applying slice '{slice_rule}': {data.shape}")
-                    
-                    # Check if slicing resulted in empty data
-                    if data.shape[0] == 0:
-                         self.error_handler.log_warning(f"Slice rule '{slice_rule}' resulted in selection of 0 channels from original shape {original_shape}. Processing all channels instead.")
-                         data = self._get_original_data_somehow(original_shape)
-
-                except ValueError as e:
-                    self.error_handler.handle_error(ValueError(f"Invalid slice rule format '{slice_rule}': {e}"), "EEG channel slicing")
-                    self.logger.warning("Processing all channels due to invalid slice rule.")
-                except IndexError as e:
-                     self.error_handler.handle_error(e, f"EEG channel slicing (IndexError with rule '{slice_rule}')")
-                     self.logger.warning(f"Slice rule '{slice_rule}' likely out of bounds for shape {original_shape}. Processing all channels.")
-                except Exception as e:
-                    self.error_handler.handle_error(e, f"EEG channel slicing (rule: '{slice_rule}')")
-                    self.logger.warning("Processing all channels due to unexpected error in slicing.")
-            else:
-                 self.logger.debug("No channel slice rule specified, processing all channels.")
-            # --- End Channel Selection ---
-
-            if hasattr(self, 'filters') and self.filters:
-                data = self._bandpass_filter(data)
-            
-            # Remove artifacts (placeholder)
-            data = self._remove_artifacts(data)
-            
-            self._log_debug("EEG preprocessing completed successfully")
-            return data
-            
-        except Exception as e:
-            self.error_handler.handle_error(e, "EEG preprocessing")
-            raise # Re-raise errors during preprocessing
-    
-    def _initialize_filters(self, low_freq: float, high_freq: float) -> None:
-        """Initialize bandpass filters."""
-        try:
-            self._log_debug(f"Initializing filters: {low_freq}-{high_freq} Hz")
-            pass
-        except Exception as e:
-            self.error_handler.handle_error(e, "filter initialization")
-
-    def _bandpass_filter(self, data: np.ndarray) -> np.ndarray:
-        """Apply bandpass filter to EEG data."""
-        try:
-            # Implementation would depend on your filtering library
-            self._log_debug("Applying bandpass filter")
-            return data
-        except Exception as e:
-            self.error_handler.handle_error(e, "bandpass filtering")
-            return data
-    
-    def _remove_artifacts(self, data: np.ndarray) -> np.ndarray:
-        """Remove common EEG artifacts."""
-        try:
-            # Implementation would depend on your artifact removal method
-            self._log_debug("Removing artifacts")
-            return data
-        except Exception as e:
-            self.error_handler.handle_error(e, "artifact removal")
-            return data
-
