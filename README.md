@@ -40,6 +40,10 @@ A full guide for setup, integrating your own experiments, and an overview of pro
 
 Though if you would prefer to just mess around with it for yourself without documentation (because you're insane), you can simply get started.
 We would recommend creating a [virtual environment](https://docs.python.org/3/library/venv.html), and installing the dependencies listed in `requirements.txt` to avoid conflicts.
+
+Our implementation of audio playback requires that you also have [ffmpeg](https://ffmpeg-api.com/learn/ffmpeg/guide) (make sure your os.environ path includes where ffmpeg is installed).
+
+
 The project runs with:
 ```
 python run_experiment.py

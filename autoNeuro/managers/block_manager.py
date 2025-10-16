@@ -8,11 +8,9 @@ import numpy as np
 from typing import List, Optional, Dict, Any
 
 from core.data_structures import Block, DataPoint
-from presentation.StimPresenter import StimPresenter
 from presentation.task_loader import TaskLoader
-from presentation.persistent_window_manager import PersistentWindowManager
 from utils.error_handling import ErrorHandler
-
+from multiprocessing import Pipe, Process
 
 class BlockManager:
     """
@@ -26,7 +24,8 @@ class BlockManager:
         config,
         logger=None,
         metrics_calculator=None,
-        persistent_window_manager=None,
+        presentation_manager_cmd_pipe=None,
+        presentation_manager_status_pipe=None,
         experiment_manager=None,
         task_space=None,
     ):
@@ -42,25 +41,21 @@ class BlockManager:
         self.metrics = metrics_calculator
         self.experiment_manager = experiment_manager
         self.task_loader = TaskLoader(config, self.logger, experiment_manager=experiment_manager)
-        self._persistent_window_manager = persistent_window_manager
         self.blocks: List[Block] = []
         self.current_block: Optional[Block] = None
         self.block_start_time: Optional[float] = None
-        self._presenter = None
+
+        # PresentationManager pipes (should be passed from pipeline)
+        self._presentation_manager_cmd_pipe = presentation_manager_cmd_pipe
+        self._presentation_manager_status_pipe = presentation_manager_status_pipe
 
     # ============================================================
     # BLOCK LIFECYCLE
     # ============================================================
 
     def start_new_block(self, block_type: str, task_name: str = None) -> None:
-        """Start a new block with non-blocking task presentation."""
+        """Start a new block and present using PresentationManager."""
         try:
-            # -------------------------------------------------------------
-            # Cleanup existing presenter if it exists
-            # -------------------------------------------------------------
-            if hasattr(self, '_presenter') and self._presenter:
-                self._presenter.cleanup()
-
             if self.current_block:
                 self.current_block.end_time = time.time()
                 self._log_block_completion()
@@ -83,33 +78,15 @@ class BlockManager:
 
             # Handle burn-in block
             if block_type == 'burn-in':
-                if self._persistent_window_manager:
-                    burn_in_task = {'type': 'burn_in'}
-                    window_size = getattr(self.config, 'window_size', (800, 600))
-                    temp_presenter = StimPresenter(
-                        window_size=window_size,
-                        config=self.config,
-                        experiment_manager=self.experiment_manager,
-                        persistent_window_manager=self._persistent_window_manager
-                    )
-                    temp_presenter.present_task(burn_in_task)
-
+                plan = [{'type': 'burn_in', 'duration': getattr(self.config, 'burn_in_duration', 5.0), 'text': "Preparing experiment..."}]
+                self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
 
             # Handle rest block
             elif block_type == 'rest':
-                if self._persistent_window_manager:
-                    rest_task = {'type': 'rest'}
-                    window_size = getattr(self.config, 'window_size', (800, 600))
-                    temp_presenter = StimPresenter(
-                        window_size=window_size,
-                        config=self.config,
-                        experiment_manager=self.experiment_manager,
-                        persistent_window_manager=self._persistent_window_manager
-                    )
-                    temp_presenter.present_task(rest_task)
-
+                plan = [{'type': 'rest', 'duration': getattr(self.config, 'rest_duration', 30.0), 'instructions': "Please rest. Keep your eyes open and stay still."}]
+                self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
 
@@ -123,36 +100,15 @@ class BlockManager:
                             self.current_block.metadata = {}
                         self.current_block.metadata['task_params'] = task_params
 
-                        window_size = getattr(self.config, 'window_size', (800, 600))
-                        self._presenter = StimPresenter(
-                            window_size=window_size,
-                            config=self.config,
-                            experiment_manager=self.experiment_manager,
-                            persistent_window_manager=self._persistent_window_manager
-                        )
+                        # You may want to use a PresentationPlanBuilder as in your StimPresenter refactor
+                        # For now, assume task_params is a plan or can be mapped to a plan
+                        # Here, just send task_params as the plan (adapt as needed)
+                        plan = self._build_plan_from_task_params(task_params)
+                        self._send_presentation_plan(plan)
 
-                        self.logger.info(f"Starting task presentation for {task_name}...")
-                        success = self._presenter.present_task(task_params)
-
-                        if success:
-                            max_wait_time = 10.0
-                            start_wait = time.time()
-                            while time.time() - start_wait < max_wait_time:
-                                status = self._presenter.check_presentation_status()
-                                if status in ('started', 'running'):
-                                    self.logger.info("Task presentation initialized successfully")
-                                    self.current_block.presentation_started = True
-                                    self.block_start_time = time.time()
-                                    self.current_block.start_time = self.block_start_time
-                                    break
-                                elif status == 'failed':
-                                    self.error_handler.log_warning(f"Task presentation failed to initialize for {task_name}")
-                                    break
-                                time.sleep(0.1)
-                            else:
-                                self.error_handler.log_warning(f"Task presentation initialization timed out for {task_name}")
-                        else:
-                            self.error_handler.log_warning(f"Task presentation failed to start for {task_name}")
+                        self.block_start_time = time.time()
+                        self.current_block.start_time = self.block_start_time
+                        self.current_block.presentation_started = True
                     else:
                         self.error_handler.log_warning(f"Could not find task parameters for {task_name}")
                 except Exception as e:
@@ -163,12 +119,58 @@ class BlockManager:
         except Exception as e:
             self.error_handler.handle_error(e, "block start")
 
+    def _send_presentation_plan(self, plan: list):
+        """Send a presentation plan to PresentationManager and wait for 'running' status."""
+        if not self._presentation_manager_cmd_pipe or not self._presentation_manager_status_pipe:
+            self.logger.warning("PresentationManager pipes not set, cannot send plan.")
+            return
+
+        self._presentation_manager_cmd_pipe.send({"command": "execute_presentation_plan", "data": plan})
+
+        # Wait for confirmation (non-blocking, but with timeout)
+        start_wait = time.time()
+        max_wait_time = 10.0
+        while time.time() - start_wait < max_wait_time:
+            if self._presentation_manager_status_pipe.poll():
+                status = self._presentation_manager_status_pipe.recv()
+                if status.get('status') == 'running':
+                    self.logger.info("PresentationManager started presentation plan.")
+                    break
+                elif status.get('status') in ('failed', 'quit_requested'):
+                    self.logger.error(f"PresentationManager failed or quit: {status}")
+                    break
+            time.sleep(0.1)
+        else:
+            self.logger.warning("PresentationManager did not confirm start within timeout.")
+
+    def _build_plan_from_task_params(self, task_params: dict) -> list:
+        # TODO: Integrate your PresentationPlanBuilder here if needed
+        # For now, just create a simple plan for demonstration
+        plan = []
+        if task_params.get("type") == "visual":
+            # Example: build from files and sequence
+            stimulus_files = task_params.get('stimulus_files', [])
+            sequence = task_params.get('sequence', [])
+            for i, file_path in enumerate(stimulus_files):
+                plan.append({'type': 'stimulus', 'stimulus_data': open(file_path, 'rb').read(), 'stimulus_item': sequence[i] if i < len(sequence) else None, 'index': i, 'total': len(stimulus_files), 'duration': 1.5})
+        elif task_params.get("type") == "auditory":
+            sequence = task_params.get('sequence', [])
+            stimulus_files = task_params.get('stimulus_files', [])
+            for i, file_path in enumerate(stimulus_files):
+                plan.append({'type': 'playing_audio', 'stimulus_data': open(file_path, 'rb').read(), 'word': sequence[i] if i < len(sequence) else None, 'index': i, 'total': len(stimulus_files), 'duration': 1.5})
+        else:
+            # fallback to rest or generic plan
+            plan.append({'type': 'rest', 'duration': 30.0, 'instructions': 'Please rest.'})
+        # Add 'done' marker
+        plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
+        return plan
+
     # ============================================================
     # BLOCK DURATION CHECKING
     # ============================================================
 
     def check_block_duration(self) -> bool:
-        """Check if current block has reached its target duration."""
+        """Check if current block has reached its target duration, including presentation completion."""
         try:
             if not self.current_block or not self.block_start_time:
                 return False
@@ -177,17 +179,15 @@ class BlockManager:
 
             # Safely get task_params, fallback to {}
             task_params = self.current_block.metadata.get("task_params", {}) if self.current_block.metadata else {}
-            
-            if self.current_block.block_type == "task": # TODO: add task_params to metadata files for reading from
-                # Attempt to extract from task_params, fallback to other metadata keys or sensible defaults
+
+            if self.current_block.block_type == "task":
                 stimulus_durations = task_params.get("stimulus_durations")
                 isis = task_params.get("inter_stimulus_intervals")
-                # If not in task_params, try the block metadata directly (for legacy support)
                 if stimulus_durations is None:
                     stimulus_durations = self.current_block.metadata.get("stimulus_durations", [])
                 if isis is None:
                     isis = self.current_block.metadata.get("inter_stimulus_intervals", [])
-            
+
                 if stimulus_durations and isis:
                     expected_duration = sum(stimulus_durations) + sum(isis)
                     expected_points = len(stimulus_durations)
@@ -196,13 +196,12 @@ class BlockManager:
                         f"({expected_points} stimuli)"
                     )
                 else:
-                    # fallback to config or generic values if nothing is found
                     expected_duration = task_params.get("task_duration") \
                         or self.current_block.metadata.get("task_duration") \
                         or getattr(self.config, "task_duration", 90.0)
                     expected_points = task_params.get("expected_points_task") \
                         or self.current_block.metadata.get("expected_points_task") \
-                        or 60  # or any sensible default
+                        or 60
                     self.logger.info(
                         f"Block duration fell back to task_duration {expected_duration})"
                     )
@@ -217,41 +216,36 @@ class BlockManager:
             else:
                 expected_duration = getattr(self.config, "burn_in_duration", 8.0)
                 expected_points = 0
-            
-            # Now you can safely use expected_duration and expected_points
+
             time_criterion = time_elapsed >= expected_duration
             points_received = len(self.current_block.data_points)
             data_criterion = points_received >= expected_points
 
             # -------------------------------------------------------------
-            # Presentation criterion (task blocks)
+            # Presentation criterion (check with PresentationManager)
             # -------------------------------------------------------------
             presentation_criterion = True
-            if self.current_block.block_type == 'task' and hasattr(self, '_presenter') and self._presenter is not None:
-                presentation_status = self._presenter.check_presentation_status()
-
-                if presentation_status == 'failed':
-                    self.logger.error("Task presentation failed")
-                    return True
-                elif presentation_status == 'quit_requested':
-                    self.logger.info("Quit requested during presentation")
-                    return True
-                elif presentation_status == 'spacebar_pressed':
-                    print("*** RECEIVED BUTTON PRESS ***")
-                    self.logger.info("Button pressed during presentation")
-                    if hasattr(self._presenter, '_feedback_handler') and self._presenter._feedback_handler:
-                        try:
-                            response_type = self._presenter._feedback_handler.handle_button_press('SPACE')
-                            self.logger.info(f"Feedback handler processed button press: {response_type}")
-                        except Exception as e:
-                            self.logger.error(f"Error processing button press in feedback handler: {e}")
-                elif presentation_status == 'running':
-                    presentation_criterion = False
-                elif presentation_status == 'completed':
-                    presentation_criterion = True
-                    self.current_block.presentation_started = True
-                else:
-                    self.logger.warning(f"Unknown presentation status: {presentation_status}")
+            if self._presentation_manager_status_pipe:
+                if self._presentation_manager_status_pipe.poll():
+                    status = self._presentation_manager_status_pipe.recv()
+                    stat = status.get('status')
+                    if stat == 'failed':
+                        self.logger.error("PresentationManager reported failed presentation.")
+                        return True
+                    elif stat == 'quit_requested':
+                        self.logger.info("Quit requested during presentation.")
+                        return True
+                    elif stat == 'spacebar_pressed':
+                        print("*** RECEIVED BUTTON PRESS ***")
+                        self.logger.info("Button pressed during presentation.")
+                        # handle feedback if needed
+                    elif stat == 'running':
+                        presentation_criterion = False
+                    elif stat == 'completed':
+                        presentation_criterion = True
+                        self.current_block.presentation_started = True
+                    else:
+                        self.logger.warning(f"Unknown presentation status: {stat}")
 
             # -------------------------------------------------------------
             # Verbose status updates (optional)
@@ -264,21 +258,9 @@ class BlockManager:
                 print(status_msg, end='', flush=True)
                 self._last_print_time = time.time()
 
-            # -------------------------------------------------------------
-            # Final decision
-            # -------------------------------------------------------------
             if time_criterion and data_criterion and presentation_criterion:
                 print()
-                if self.current_block.block_type == 'task' and hasattr(self, '_presenter') and self._presenter:
-                    if hasattr(self._presenter, '_feedback_handler') and self._presenter._feedback_handler:
-                        comprehensive_feedback = self._presenter._feedback_handler.get_comprehensive_feedback_dict()
-                        if comprehensive_feedback:
-                            self.logger.info(f"Comprehensive task feedback received: {comprehensive_feedback}")
-                            if not hasattr(self.current_block, 'metadata'):
-                                self.current_block.metadata = {}
-                            self.current_block.metadata['feedback'] = comprehensive_feedback
-                            self.current_block.feedback_collected = True
-
+                # Optionally handle feedback collection here
                 return True
 
             return False
@@ -379,8 +361,5 @@ class BlockManager:
 
     def cleanup(self):
         """Clean up resources."""
-        try:
-            if hasattr(self, '_presenter') and self._presenter:
-                self._presenter.cleanup()
-        except Exception as e:
-            self.error_handler.handle_error(e, "block manager cleanup")
+        # Nothing to clean for PresentationManager pipes
+        pass

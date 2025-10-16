@@ -11,11 +11,12 @@ import glob
 import numpy as np
 import ants
 from typing import Tuple
-from utils.error_handling import ErrorHandler
 import nibabel as nib
 from nilearn import plotting
 from nilearn.masking import compute_epi_mask
 import scipy.ndimage as ndi
+
+from utils.error_handling import ErrorHandler
 
 
 class Preprocessor:

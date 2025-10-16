@@ -25,7 +25,6 @@ from typing import Optional
 from multiprocessing.connection import wait
 import pyglet
 
-
 from core.data_structures import DataPoint
 
 from managers.block_manager import BlockManager
@@ -36,9 +35,9 @@ from processing.acquisition import DataAcquisition
 from processing.metrics import MetricsCalculator
 from processing.processing import FMRIProcessor
 
-from presentation.persistent_window_manager import PersistentWindowManager
-
+from presentation.presentation_manager import run_presentation_manager_process
 from utils.error_handling import ErrorHandler
+from multiprocessing import Pipe, Process
 
 class Pipeline:
     """
@@ -57,53 +56,65 @@ class Pipeline:
     # =========================================================
 
     def __init__(self, config, base_dir, experiment_manager, experiment_folder, task_space):
-        
+
         self.config = config
         self.base_dir = base_dir
         self.experiment_manager = experiment_manager
         self.experiment_folder = experiment_folder
         self.task_space = task_space
-        
+
         self.init_time = None
         self.conn1 = None
         self.next_task_name_chosen_by_agent: Optional[str] = None
         self.metric_from_prior_task: Optional[float] = None
         self.quit_requested = False
-        
+
         # -----------------------------------------------------
-        # Display initialisation
+        # Display initialisation (NEW: uses PresentationManager)
         # -----------------------------------------------------
         display = pyglet.canvas.get_display()
         screens = display.get_screens()
         screen = screens[config.screen_number]
         window_size = (screen.width, screen.height)
-        self.persistent_window_manager = PersistentWindowManager(
-            window_size,
-            experiment_manager=experiment_manager
+
+        # Setup pipes for PresentationManager process
+        self._cmd_parent, self._cmd_child = Pipe()
+        self._status_parent, self._status_child = Pipe()
+        self._presentation_proc = Process(
+            target=run_presentation_manager_process,
+            args=(self._cmd_child, self._status_child, window_size, config)
         )
+        self._presentation_proc.start()
+
+        # Wait for process ready signal
+        ready_msg = self._status_parent.recv()
+        assert ready_msg["status"] == "ready"
+        self.logger = experiment_manager.setup_logging_for_component("Pipeline", add_console_handler=True)
+        self.logger.info("PresentationManager process started.")
 
         # -----------------------------------------------------
         # Logging and managers
         # -----------------------------------------------------
-        self.logger = experiment_manager.setup_logging_for_component("Pipeline", add_console_handler=True)
         self.data_logger = experiment_manager.setup_logging_for_component("DataDebug", add_console_handler=False)
         self.agent_logger = experiment_manager.setup_logging_for_component("AgentDecisions", add_console_handler=False)
         self.error_handler = ErrorHandler(self.logger)
 
         self.metrics = MetricsCalculator(config, experiment_manager=experiment_manager)
-        
+
         self.task_manager = TaskManager(
             config,
             experiment_manager=experiment_manager,
             task_space=task_space
         )
-        
+
         self.block_manager = BlockManager(
             config,
             metrics_calculator=self.metrics,
-            persistent_window_manager=self.persistent_window_manager,
+            presentation_manager_cmd_pipe=self._cmd_parent,
+            presentation_manager_status_pipe=self._status_parent,
             experiment_manager=experiment_manager,
-            task_space=task_space
+            task_space=task_space,
+            logger=self.logger
         )
         self.timing_manager = TimingManager(config, self.logger)
 
@@ -112,7 +123,7 @@ class Pipeline:
         # -----------------------------------------------------
         self.preprocessor = FMRIProcessor(logger=self.data_logger)
         self.preproc_state = None
-        
+
         if self.preprocessor:
             self.preprocessor.logger = self.data_logger
             if hasattr(self.preprocessor, 'error_handler') and self.preprocessor.error_handler:
@@ -121,8 +132,7 @@ class Pipeline:
         self.acquisition = DataAcquisition(
             self.config, logger=self.data_logger, experiment_manager=experiment_manager
         )
-        
-        
+
     # =========================================================
     # 1.1 INITIALISATION ROUTINE
     # =========================================================
@@ -192,7 +202,7 @@ class Pipeline:
 
     def _initialize_preprocessing(self, brain_connection):
         self.logger.info("Initializing data preprocessing...")
-        
+
         try:
             initial_volume, self.preproc_state = self.preprocessor.initialise(
                 brain_connection,
@@ -200,7 +210,7 @@ class Pipeline:
                 experiment_folder=self.experiment_manager.experiment_folder
             )
             return initial_volume
-            
+
         except Exception as e:
             self.error_handler.log_critical(e, "preprocessing initialization")
             return None
@@ -212,16 +222,14 @@ class Pipeline:
 
     def _start_display_system(self):
         self.logger.info("Starting display system...")
-        if not self.persistent_window_manager.start_persistent_window():
-            self.logger.error("Failed to start persistent window manager")
-            return False
-        self.logger.info("Display system started successfully")
+        # Already started in __init__, so just return True
+        self.logger.info("Display system started successfully (PresentationManager)")
         return True
 
     def _create_initial_data_point(self, reference_data):
         self.logger.info("Creating initial data point...")
         preproc = self.preprocessor
-        
+
         processed = preproc.preprocess(reference_data, self.preproc_state)
 
         return DataPoint(
@@ -282,13 +290,12 @@ class Pipeline:
         or other experiment components.
         """
         try:
-            if hasattr(self.persistent_window_manager, '_status_conn') and self.persistent_window_manager._status_conn:
-                if self.persistent_window_manager._status_conn.poll():
-                    status = self.persistent_window_manager._status_conn.recv()
-                    if status.get('status') == 'quit_requested':
-                        self.logger.info("Quit signal received from persistent window manager.")
-                        self.quit_requested = True
-                        return True
+            if self._status_parent and self._status_parent.poll():
+                status = self._status_parent.recv()
+                if status.get('status') == 'quit_requested':
+                    self.logger.info("Quit signal received from PresentationManager.")
+                    self.quit_requested = True
+                    return True
         except Exception as e:
             self.logger.warning(f"Error checking quit signal: {e}")
         return False
@@ -341,9 +348,9 @@ class Pipeline:
                 data_received = self.conn1.recv()
                 if data_received is None:
                     return None
-                
+
                 processed = self.preprocessor.preprocess(
-                    data_received, 
+                    data_received,
                     self.preproc_state
                     )
 
@@ -362,7 +369,7 @@ class Pipeline:
         Manage the burn-in phase of the experiment.
         - Starts a 'burn-in' block if none exists.
         - Collects baseline data during this period.
-        - Keeps the display neutral (handled by PersistentWindowManager).
+        - Keeps the display neutral (handled by PresentationManager).
         """
         try:
             elapsed = time.time() - self.timing_manager.start_time
@@ -602,10 +609,15 @@ class Pipeline:
         try:
             self._save_experiment_results()
 
+            # Shutdown PresentationManager process cleanly
+            try:
+                self._cmd_parent.send({"command": "shutdown"})
+                self._presentation_proc.join(timeout=5)
+            except Exception as e:
+                self.logger.warning(f"Error shutting down PresentationManager: {e}")
+
             if hasattr(self, 'block_manager'):
                 self.block_manager.cleanup()
-            if hasattr(self, 'persistent_window_manager'):
-                self.persistent_window_manager.cleanup()
             if hasattr(self, 'acquisition'):
                 self.acquisition.cleanup()
 
