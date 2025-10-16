@@ -1,3 +1,4 @@
+
 {
     "dimensions": [
         "cognitive_load",
@@ -14,92 +15,12 @@
             "description": "In this task, you will see a series of words. Press the spacebar when you see a specific target word. The target word will be shown at the start of the task."
         },
         {
-            "id": "0back_visual_emotional",
-            "type": "visual",
-            "cognitive_load": 0.2,
-            "modality_weight": 0.8,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will see a series of words. Press the spacebar when you see a specific target word. The target word will be shown at the start of the task."
-        },
-        {
-            "id": "1back_visual_neutral",
-            "type": "visual",
-            "cognitive_load": 0.5,
-            "modality_weight": 0.8,
-            "emotional_intensity": 0.1,
-            "description": "In this task, you will see a series of words. Press the spacebar when you see a word that matches the one from one word ago. For example, if you see A-B-B-C, you would press spacebar when you see the second B."
-        },
-        {
-            "id": "1back_visual_emotional",
-            "type": "visual",
-            "cognitive_load": 0.5,
-            "modality_weight": 0.8,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will see a series of words. Press the spacebar when you see a word that matches the one from one word ago. For example, if you see A-B-B-C, you would press spacebar when you see the second B."
-        },
-        {
-            "id": "2back_visual_neutral",
-            "type": "visual",
-            "cognitive_load": 0.8,
-            "modality_weight": 0.8,
-            "emotional_intensity": 0.1,
-            "description": "In this task, you will see a series of words. Press the spacebar when you see a word that matches the one from two words ago. For example, if you see A-B-A-C, you would press spacebar when you see the second A."
-        },
-        {
-            "id": "2back_visual_emotional",
-            "type": "visual",
-            "cognitive_load": 0.8,
-            "modality_weight": 0.8,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will see a series of words. Press the spacebar when you see a word that matches the one from two words ago. For example, if you see A-B-A-C, you would press spacebar when you see the second A."
-        },
-        {
             "id": "0back_auditory_neutral",
             "type": "auditory",
             "cognitive_load": 0.2,
             "modality_weight": 0.6,
             "emotional_intensity": 0.1,
             "description": "In this task, you will hear a series of words. Press the spacebar when you hear a specific target word. The target word will be spoken at the start of the task."
-        },
-        {
-            "id": "0back_auditory_emotional",
-            "type": "auditory",
-            "cognitive_load": 0.2,
-            "modality_weight": 0.6,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will hear a series of words. Press the spacebar when you hear a specific target word. The target word will be spoken at the start of the task."
-        },
-        {
-            "id": "1back_auditory_neutral",
-            "type": "auditory",
-            "cognitive_load": 0.5,
-            "modality_weight": 0.6,
-            "emotional_intensity": 0.1,
-            "description": "In this task, you will hear a series of words. Press the spacebar when you hear a word that matches the one from one word ago. For example, if you hear A-B-B-C, you would press spacebar when you hear the second B."
-        },
-        {
-            "id": "1back_auditory_emotional",
-            "type": "auditory",
-            "cognitive_load": 0.5,
-            "modality_weight": 0.6,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will hear a series of words. Press the spacebar when you hear a word that matches the one from one word ago. For example, if you hear A-B-B-C, you would press spacebar when you hear the second B."
-        },
-        {
-            "id": "2back_auditory_neutral",
-            "type": "auditory",
-            "cognitive_load": 0.8,
-            "modality_weight": 0.6,
-            "emotional_intensity": 0.1,
-            "description": "In this task, you will hear a series of words. Press the spacebar when you hear a word that matches the one from two words ago. For example, if you hear A-B-A-C, you would press spacebar when you hear the second A."
-        },
-        {
-            "id": "2back_auditory_emotional",
-            "type": "auditory",
-            "cognitive_load": 0.8,
-            "modality_weight": 0.6,
-            "emotional_intensity": 0.9,
-            "description": "In this task, you will hear a series of words. Press the spacebar when you hear a word that matches the one from two words ago. For example, if you hear A-B-A-C, you would press spacebar when you hear the second A."
         }
     ]
 } 

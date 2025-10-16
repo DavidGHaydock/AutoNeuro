@@ -1,31 +1,29 @@
 #!/usr/bin/env python3
 """
-Main script for real‐time processing.
-Loads the configuration, initialises the pipeline, and runs it.....
+===========================================================
+Main entry point for real-time processing pipeline
+===========================================================
+
+This script:
+1. Loads the experiment configuration.
+2. Initializes the experiment manager (handles logging, metadata).
+3. Sets up the real-time processing pipeline.
+4. Runs the pipeline and manages lifecycle events.
 """
 
 import os
 import sys
-from pathlib import Path
-from typing import Optional
 import warnings
-import logging
-# from psychopy import logging as psychopy_logging
 
-# Configure warning filters
+# ---------------------------------------------------------------------
+# Warning handling configuration
+# ---------------------------------------------------------------------
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 0 to a scalar.*")
 warnings.filterwarnings("ignore", message=".*alltrue.*")
 warnings.filterwarnings("ignore", message=".*t of last frame.*")
 
-# # Configure PsychoPy logging
-# psychopy_logging.console.setLevel(logging.WARNING) #=Ignore...
-# psychopy_logging.console.setLevel(logging.ERROR)  #=Panic...
-
-
-# Custom warning handler
 def warning_handler(message, category, filename, lineno, file=None, line=None):
-    """Custom warning handler that logs to our logger."""
     if hasattr(warning_handler, 'logger'):
         warning_handler.logger.warning(f"{category.__name__}: {message}")
     else:
@@ -33,109 +31,189 @@ def warning_handler(message, category, filename, lineno, file=None, line=None):
 
 warnings.showwarning = warning_handler
 
-# Add project root to path
+# ---------------------------------------------------------------------
+# Add project root to sys.path for absolute imports
+# ---------------------------------------------------------------------
 current_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.abspath(os.path.join(current_dir, "../../"))
 sys.path.append(project_root)
 
-from core.config import load_config_from_file
+# ---------------------------------------------------------------------
+# Import project modules
+# ---------------------------------------------------------------------
+from core.config import config
 from core.pipeline import Pipeline
 from processing.acquisition import get_base_directory
-from utils.logging_utils import LoggerSetup
 from utils.error_handling import ErrorHandler
 from utils.experiment_manager import ExperimentManager
-from presentation.StimPresenter import StimPresenter
-from time import strftime, time
 
+import json
+
+def load_task_space(task_space_file):
+    """
+    Loads and returns the task space dictionary from a JSON file.
+    """
+    if not os.path.exists(task_space_file):
+        raise FileNotFoundError(
+            f"Task space JSON not found at: {task_space_file}\n"
+            "Check that `task_space_file` is set correctly in your config."
+        )
+    with open(task_space_file, "r") as f:
+        task_space = json.load(f)
+    # Optional validation
+    if "dimensions" not in task_space or "tasks" not in task_space:
+        raise ValueError(
+            f"Invalid task space JSON format in {task_space_file}.\n"
+            "Expected top-level keys: 'dimensions' and 'tasks'."
+        )
+    print(
+        f"Task space loaded from {task_space_file} "
+        f"with {len(task_space['tasks'])} tasks "
+        f"and {len(task_space['dimensions'])} dimensions."
+    )
+    return task_space
+
+# ---------------------------------------------------------------------
+# Main Application Class
+# ---------------------------------------------------------------------
 class MainApplication:
     """
-    MainApplication requires an experiment_manager for all logging. No fallback logger creation is allowed.
+    Main entry point for the real-time processing pipeline.
+
+    Responsibilities:
+    - Initialise logging and experiment metadata via ExperimentManager
+    - Load and store configuration
+    - Initialize and run the processing pipeline
+    - Handle errors and clean up resources
     """
+
     def __init__(self):
+        """Initialize core components and logging."""
+        # Determine base directory for experiment data/output
         self.base_dir = get_base_directory()
-        # Initialize experiment manager first (this sets up logging)
+
+        # Initialise experiment manager first (sets up logging, IDs, etc.)
         self.experiment_manager = ExperimentManager(self.base_dir)
-        # Set up logger using the experiment manager
+
+        # Configure logger and error handler
         self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")
         self.error_handler = ErrorHandler(self.logger)
-        self.config = None
+
         self.pipeline = None
+
         self.logger.info("MainApplication initialized")
         self.logger.info(f"Experiment ID: {self.experiment_manager.get_experiment_id()}")
 
+    # -----------------------------------------------------------------
+    # Initialisation phase
+    # -----------------------------------------------------------------
     def initialize(self) -> bool:
+        """
+        Load configuration, initialise the pipeline, and prepare everything
+        needed before the experiment starts.
+        """
         try:
-            self.logger.info("Starting application initialization...")
+            self.logger.info("Starting application initialisation...")
+
+            # Route Python warnings into our logger
             warning_handler.logger = self.logger
-            # Load configuration
-            self.config = load_config_from_file()
+
+            # Step 1: Load experiment configuration (already imported as config)
+            # Config is now read-only and not mutated.
+            self.config = config
             if not self.config:
                 raise ValueError("Failed to load configuration")
             self.logger.info("Configuration loaded successfully")
-            
-            # Load task space
-            self.config.load_task_space()
+
+            # Step 2: Get experiment folder from ExperimentManager
+            experiment_folder = self.experiment_manager.experiment_folder
+
+            # Step 3: Load task space (stimulus design, etc.)
+            task_space = load_task_space(self.config.task_space_file)
             self.logger.info("Task space loaded successfully")
-            # Initialize pipeline with experiment manager
-            self.pipeline = Pipeline(self.config, self.base_dir, self.experiment_manager)
+
+            # Step 4: Initialize real-time processing pipeline
+            # Pass config, experiment_folder, task_space explicitly
+            self.pipeline = Pipeline(
+                config=self.config,
+                base_dir=self.base_dir,
+                experiment_manager=self.experiment_manager,
+                experiment_folder=experiment_folder,
+                task_space=task_space
+            )
             if not self.pipeline:
-                raise ValueError("Failed to initialize pipeline")
-            self.logger.info("Pipeline initialized")
+                raise ValueError("Failed to initialise pipeline")
+            self.logger.info("Pipeline initialised successfully")
+
             return True
+
         except Exception as e:
-            self.logger.error(f"Error in initialize: {str(e)}")
-            self.error_handler.log_critical(e, "application initialization")
+            self.logger.error(f"Error during initialisation: {e}")
+            self.error_handler.log_critical(e, "application initialisation")
             return False
 
+    # -----------------------------------------------------------------
+    # Execution phase
+    # -----------------------------------------------------------------
     def run(self) -> None:
-        """Run the main application."""
+        """
+        Run the real-time processing pipeline.
+        Handles initialisation, execution, and cleanup.
+        """
         try:
+            # Initialise components
             if not self.initialize():
-                self.logger.error("Initialization failed, exiting...")
+                self.logger.error("Initialisation failed. Exiting...")
                 return
 
-            # Initialize pipeline and get initial volume
+            # Get the initial MRI volume and initialise the pipeline state
             initial_volume = self.pipeline.initialise()
             if initial_volume is None:
-                raise ValueError("Failed to get initial volume")
+                raise ValueError("Failed to retrieve initial volume")
 
-            # Log initialization time if available
-            if self.pipeline.init_time is not None:
+            # Log the initialisation time if available
+            if hasattr(self.pipeline, "init_time") and self.pipeline.init_time is not None:
                 self.logger.info(f"Initial volume processed at: {self.pipeline.init_time:.3f}s")
 
-            # Inform user about quit functionality
-            print("\n" + "="*50)
-            print("EXPERIMENT STARTED")
-            print("Press 'Q' in the presentation window to quit")
-            print("="*50 + "\n")
+            # Inform the user that the experiment is live
+            print("\n" + "=" * 50)
+            print("   EXPERIMENT STARTED")
+            print("   Press 'Q' in the presentation window to quit")
+            print("=" * 50 + "\n")
 
-            # Run the pipeline
+            # Run the main pipeline loop (blocks until experiment ends)
             self.pipeline.run()
 
         except Exception as e:
             self.error_handler.log_critical(e, "main execution")
         finally:
+            # Always perform cleanup, even on failure
             self.cleanup()
 
+    # -----------------------------------------------------------------
+    # Cleanup phase
+    # -----------------------------------------------------------------
     def cleanup(self) -> None:
-        """Cleanup resources."""
+        """Clean up resources, stop acquisition, and finalise logs."""
         try:
             if self.pipeline:
                 self.pipeline.cleanup()
-            self.logger.info("Application cleanup completed")
+            self.logger.info("Application cleanup completed successfully")
         except Exception as e:
             self.error_handler.log_critical(e, "cleanup")
 
 
+# ---------------------------------------------------------------------
+# Script entry point
+# ---------------------------------------------------------------------
 def run_script():
     """Entry point for the script."""
-
     try:
         app = MainApplication()
         app.run()
     except Exception as e:
-        # Use print for critical errors if logger is not available
-        print(f"Critical error in run_script: {str(e)}")
+        # Use print fallback if logger failed before initialization
+        print(f"Critical error in run_script: {e}")
         import traceback
         traceback.print_exc()
 

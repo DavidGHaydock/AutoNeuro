@@ -5,24 +5,18 @@ Task Manager Module
 Responsible for managing the task space
 """
 
-import os
-import json
-import time
-import datetime
-import logging
-from typing import Dict, Any, Optional, List, Tuple
-import numpy as np
-from dataclasses import dataclass, asdict
+from typing import Dict, Any, Optional, List
 from utils.error_handling import ErrorHandler
-
-# TaskConfig class removed - not used in current architecture
 
 class TaskManager:
     """
     TaskManager requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
+
+    Now requires task_space as an explicit argument.
     """
-    def __init__(self, config, logger=None, experiment_manager=None):
+    def __init__(self, config, logger=None, experiment_manager=None, task_space=None):
         self.config = config
+        self.task_space = task_space  # <- explicit, do not use config.task_space
         if experiment_manager is not None:
             self.logger = experiment_manager.setup_logging_for_component("TaskManager")
         elif logger is not None:
@@ -30,11 +24,15 @@ class TaskManager:
         else:
             raise ValueError("TaskManager requires a logger or experiment_manager.")
         self.error_handler = ErrorHandler(self.logger)
-        self.task_space = config.task_space
         self.task_history: List[Dict[str, Any]] = []
 
-    def select_task(self, in_burning_phase: bool, previous_metric: Optional[float] = None, 
-                   completed_task_name: str = None, completed_task_metric: float = None) -> str:
+    def select_task(
+        self,
+        in_burning_phase: bool,
+        previous_metric: Optional[float] = None, 
+        completed_task_name: str = None,
+        completed_task_metric: float = None
+    ) -> str:
         """Select next task based on current phase and agent type."""
         try:
             if in_burning_phase:
@@ -90,4 +88,3 @@ class TaskManager:
         except Exception as e:
             self.error_handler.handle_error(e, "task history retrieval")
             return []
-

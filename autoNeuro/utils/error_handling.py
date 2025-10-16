@@ -61,12 +61,6 @@ class ErrorHandler:
             message = f"[{context}] {message}"
         self.logger.warning(message)
 
-    def reset_recovery_count(self, context: str) -> None:
-        """Reset the recovery attempt counter for a specific context."""
-        for key in list(self.recovery_attempts.keys()):
-            if key.startswith(context):
-                del self.recovery_attempts[key]
-
     def get_recovery_attempts(self, context: str) -> int:
         """Get the number of recovery attempts for a specific context."""
         return max(

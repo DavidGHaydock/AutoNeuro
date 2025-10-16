@@ -8,7 +8,7 @@ without creating/destroying windows for each task.
 import time
 import traceback
 from multiprocessing import Process, Pipe
-from typing import Dict, Any, Optional, Tuple
+from typing import Dict, Any
 import pyglet
 from pyglet.window import key
 from io import BytesIO
@@ -21,10 +21,9 @@ class PersistentWindowManager:
     """
     PersistentWindowManager requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
     """
-    def __init__(self, window_size, config=None, experiment_manager=None):
+    def __init__(self, window_size, experiment_manager=None):
 
         self.window_size = window_size
-        self.config = config
         if experiment_manager is not None:
             self.logger = experiment_manager.setup_logging_for_component("PersistentWindowManager")
         elif logger is not None:
@@ -419,16 +418,6 @@ class PersistentWindowManager:
             return
 
         try:
-            # Create a temporary label to measure text dimensions
-            temp_label = pyglet.text.Label(
-                text,
-                font_name='Arial',
-                font_size=font_size,
-                color=(255, 255, 255, 255),
-                width=self._window.width - 200,
-                multiline=True,
-                align='center'
-            )
             
             # Calculate exact center position
             center_x = self._window.width // 2

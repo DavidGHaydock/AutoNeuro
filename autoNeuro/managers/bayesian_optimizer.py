@@ -15,6 +15,7 @@ from sklearn.gaussian_process.kernels import Matern, RBF, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from scipy.stats import norm
 from scipy.optimize import minimize
+
 from utils.error_handling import ErrorHandler
 
 @dataclass
@@ -473,13 +474,7 @@ class BayesianOptimizer:
         except Exception as e:
             self.logger.warning(f"Could not extract GP hyperparameters: {e}")
             return None
-    
-    def get_best_result(self) -> Optional[TaskResult]:
-        """Get the best performing task result."""
-        if not self.task_history:
-            return None
-        return max(self.task_history, key=lambda x: x.metric)
-    
+
 
 # Global Bayesian agent instance
 _bayesian_agent = None

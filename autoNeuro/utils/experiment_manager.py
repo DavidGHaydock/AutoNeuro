@@ -17,7 +17,6 @@ import json
 import time
 import pandas as pd
 from datetime import datetime
-from pathlib import Path
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, asdict
 import numpy as np
@@ -473,13 +472,8 @@ class ExperimentManager:
                 'modality': getattr(config, 'modality', 'unknown'),
                 'offline_mode': getattr(config, 'offline_mode', True),
                 'experiment_duration': getattr(config, 'experiment_duration', 0),
-                'task_duration': getattr(config, 'task_duration', 0),
-                'rest_duration': getattr(config, 'rest_duration', 0),
                 'agent_type': getattr(config, 'agent_type', 'unknown'),
                 'target_metric': getattr(config, 'target_metric', 'unknown'),
-                'bayesian_strategy': getattr(config, 'bayesian_strategy', 'unknown'),
-                'bayesian_exploration_weight': getattr(config, 'bayesian_exploration_weight', 0),
-                'bayesian_min_samples': getattr(config, 'bayesian_min_samples', 0)
             }
         except Exception as e:
             self.logger.error(f"Error extracting config summary: {str(e)}")

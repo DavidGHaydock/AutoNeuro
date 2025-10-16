@@ -1,35 +1,26 @@
 gadgetron~=1.4.1
 multiprocess~=0.70.17
 numpy==1.26.4
-brainspace~=0.1.10
 nilearn~=0.10.4
 matplotlib==3.8.4
 scipy==1.11.4
 nibabel~=5.2.1
 antspyx  # for image registration
-nilearn  # for maskingwhich
-#psychopy==2023.2.3
-pyglet==1.5.27
+nilearn  # for masking
+pyglet==1.5.27 # for screen presentation
 nibabel  # for NIfTI handling
 Pillow>=10.0.0
 sounddevice==0.5.1
 pandas==2.2.3
 scikit-learn>=1.2.0
-torch>=2.0.0
-torchvision>=0.15.0
-torchaudio>=2.0.0
-#transformers>=4.30.0
-#datasets>=2.12.0
-#evaluate>=0.4.0
-#accelerate>=0.20.0
-#psychtoolbox==3.0.19.14
+#torch>=2.0.0
+#torchvision>=0.15.0
+#torchaudio>=2.0.0
 msgpack-numpy==0.4.8
-# Bayesian optimization dependencies
-scikit-optimize>=0.10.0
+scikit-optimize>=0.10.0 # for Bayesian optimisation
 # Visualization dependencies
 seaborn>=0.12.0
 # Additional dependencies for cross-platform compatibility
 pyyaml>=6.0
-gtts>=2.3.0  # Google Text-to-Speech
 pydub>=0.25.1  # Audio processing (requires ffmpeg)
 pygame>=2.0.0  # Audio playback backend for pydub
