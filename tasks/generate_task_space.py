@@ -233,7 +233,7 @@ def generate_task_space():
         "total_tasks": len(task_index_entries),
         "generation_timestamp": datetime.now().isoformat()
     }
-    with open(OUTPUT_ROOT / "task_index.json", "w") as f:
+    with open(OUTPUT_ROOT / "generated" / "task_index.json", "w") as f:
         json.dump(task_index, f, indent=2)
 
     with open(OUTPUT_ROOT / "task_space.json", "w") as f:

@@ -175,35 +175,50 @@ class BlockManager:
 
             time_elapsed = time.time() - self.block_start_time
 
-            # -------------------------------------------------------------
-            # NEW: Task-specific timing support from metadata
-            # -------------------------------------------------------------
+            # Safely get task_params, fallback to {}
             task_params = self.current_block.metadata.get("task_params", {}) if self.current_block.metadata else {}
-            if self.current_block.block_type == "task":
-                stimulus_durations = task_params.get("stimulus_durations", [])
-                isis = task_params.get("inter_stimulus_intervals", [])
-                if stimulus_durations and isis: # use task params to get block duration
+            
+            if self.current_block.block_type == "task": # TODO: add task_params to metadata files for reading from
+                # Attempt to extract from task_params, fallback to other metadata keys or sensible defaults
+                stimulus_durations = task_params.get("stimulus_durations")
+                isis = task_params.get("inter_stimulus_intervals")
+                # If not in task_params, try the block metadata directly (for legacy support)
+                if stimulus_durations is None:
+                    stimulus_durations = self.current_block.metadata.get("stimulus_durations", [])
+                if isis is None:
+                    isis = self.current_block.metadata.get("inter_stimulus_intervals", [])
+            
+                if stimulus_durations and isis:
                     expected_duration = sum(stimulus_durations) + sum(isis)
+                    expected_points = len(stimulus_durations)
                     self.logger.info(
                         f"Derived block duration from stimuli: {expected_duration:.2f}s "
-                        f"({len(stimulus_durations)} stimuli)"
+                        f"({expected_points} stimuli)"
                     )
-                else: # fallback to task duration if there's an issue
-                    expected_duration = task_params.get("task_duration", self.config.task_duration)
+                else:
+                    # fallback to config or generic values if nothing is found
+                    expected_duration = task_params.get("task_duration") \
+                        or self.current_block.metadata.get("task_duration") \
+                        or getattr(self.config, "task_duration", 90.0)
+                    expected_points = task_params.get("expected_points_task") \
+                        or self.current_block.metadata.get("expected_points_task") \
+                        or 60  # or any sensible default
                     self.logger.info(
-                        f"Block duration fell back to task_duration {self.config.task_duration})"
+                        f"Block duration fell back to task_duration {expected_duration})"
                     )
 
             elif self.current_block.block_type == "rest":
-                expected_duration = task_params.get("rest_duration", self.config.rest_duration)
-                expected_points = task_params.get("expected_points_rest", getattr(self.config, "points_per_rest", 0))
+                expected_duration = task_params.get("rest_duration") \
+                    or self.current_block.metadata.get("rest_duration") \
+                    or getattr(self.config, "rest_duration", 30.0)
+                expected_points = task_params.get("expected_points_rest") \
+                    or self.current_block.metadata.get("expected_points_rest") \
+                    or getattr(self.config, "points_per_rest", 0)
             else:
-                expected_duration = self.config.burn_in_duration
+                expected_duration = getattr(self.config, "burn_in_duration", 8.0)
                 expected_points = 0
-
-            # -------------------------------------------------------------
-            # Time and data criteria
-            # -------------------------------------------------------------
+            
+            # Now you can safely use expected_duration and expected_points
             time_criterion = time_elapsed >= expected_duration
             points_received = len(self.current_block.data_points)
             data_criterion = points_received >= expected_points

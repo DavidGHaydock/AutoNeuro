@@ -29,7 +29,7 @@ class TaskLoader:
             self.logger.warning(
                 f"Task directory was not passed to TaskLoader: assuming task directory is {self.task_dir}")
         else:
-            self.tasks_dir = Path(self.config.task_space_directory)
+            self.tasks_dir = Path(self.config.task_space_directory) # for if user declared it
         
         if experiment_manager is not None:
             self.logger = experiment_manager.setup_logging_for_component(
@@ -79,6 +79,8 @@ class TaskLoader:
 
             with open(index_file, 'r') as f:
                 return json.load(f)
+            
+            self.logger.info(f"Task index loaded sucessfully: {index_file}")
 
         except Exception as e:
             self.error_handler.handle_error(e, "task index loading")
@@ -108,6 +110,7 @@ class TaskLoader:
         try:
             # Find all variants of this task
             matching_variants = []
+
             for task in self.task_index.get('tasks', []):
                 if task.get('task_id') == task_name:
                     matching_variants.append(task['variant_id'])

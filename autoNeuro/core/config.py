@@ -40,7 +40,7 @@ class Config:
     })
 
     # Task space
-    task_space_directory: str = "tasks/example_task_space"
+    task_space_directory: str = "tasks/generated"
     task_space_file: str = "tasks/task_space.json"
     task_space: Dict[str, Any] = field(default_factory=dict)
 
