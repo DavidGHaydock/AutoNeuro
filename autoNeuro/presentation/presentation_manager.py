@@ -24,6 +24,7 @@ from typing import Dict, Any, List, Optional, Callable
 import pyglet
 from pyglet.window import key
 from io import BytesIO
+import logging
 
 # --- Audio Backend ---
 from pydub import AudioSegment
@@ -49,7 +50,7 @@ class PresentationPlanExecutor:
     }
     """
 
-    def __init__(self, send_feedback: Callable[[dict], None]):
+    def __init__(self, send_feedback: Callable[[dict], None], logger=None):
         self.presentation_plan: Optional[List[dict]] = None
         self.current_index = 0
         self.plan_start_time = None
@@ -58,6 +59,7 @@ class PresentationPlanExecutor:
         self.data = None
         self._send_feedback = send_feedback
         self._audio_playing = False
+        self.logger = logger
 
     def start_plan(self, plan: List[dict]):
         """
@@ -70,13 +72,14 @@ class PresentationPlanExecutor:
         self._goto_event(0)
 
     def step(self):
+        
         if not self.executing or not self.presentation_plan:
             return
     
         now = time.time()
         current_event = self.presentation_plan[self.current_index]
     
-        # Track which phase we're in for the current event
+        # This attribute tracks whether we're in an ISI phase
         if not hasattr(self, 'in_isi'):
             self.in_isi = False
             self.phase_start_time = self.plan_start_time
@@ -84,15 +87,22 @@ class PresentationPlanExecutor:
         if not self.in_isi:
             # Present stimulus
             elapsed = now - self.phase_start_time
-            if elapsed >= current_event.get('stim_duration'):
-                # Now switch to ISI phase
-                isi_duration = current_event.get('isi_duration')
+            stim_duration = current_event.get('stim_duration')
+            if elapsed == 0 or not hasattr(self, '_last_stimulus_logged') or self._last_stimulus_logged != self.current_index:
+                # Log stimulus info at the start of this stimulus
+                stim_idx = current_event.get('index', self.current_index)
+                total = current_event.get('total', len(self.presentation_plan))
+                
+                self.logger.info(f"Presenting stimulus {stim_idx+1}/{total} | stim_duration: {stim_duration}")
+                
+                self._last_stimulus_logged = self.current_index
+            if stim_duration is not None and elapsed >= stim_duration:
+                isi_duration = current_event.get('isi_duration', 0.0)
                 if isi_duration > 0:
                     self.in_isi = True
                     self.phase_start_time = now
-                    # Optionally call some method to switch display to ISI/fixation here
+                    self.logger.info(f"isi {isi_duration}")
                 else:
-                    # No ISI, advance to next event
                     self.current_index += 1
                     self.in_isi = False
                     self.phase_start_time = now
@@ -100,22 +110,21 @@ class PresentationPlanExecutor:
             # In ISI phase
             elapsed = now - self.phase_start_time
             if elapsed >= current_event.get('isi_duration', 0.0):
-                # Advance to next event
                 self.current_index += 1
                 self.in_isi = False
                 self.phase_start_time = now
     
-        # Handle end of plan (as before)
+        # Handle end of plan
         if self.current_index >= len(self.presentation_plan):
             self.executing = False
             self.state = 'idle'
             self.data = None
             self._send_feedback({'type': 'completed'})
             return
-
-        if not self.in_isi:
+    
+        if not getattr(self, 'in_isi', False):
             self._goto_event(self.current_index)
-        # else: in ISI, so maybe display fixation or blank
+
 
     def _goto_event(self, idx: int):
         """
@@ -265,6 +274,10 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
         window_size: (width, height) tuple for display
         config: Configuration object with screen_number and keypress_code attributes
     """
+    
+    logging.basicConfig(level=logging.INFO)
+    logger = logging.getLogger("PresentationManager")
+    
     try:
         # --- Create window on the selected screen ---
         screens = pyglet.canvas.get_display().get_screens()
@@ -288,7 +301,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
         def send_feedback(feedback):
             feedback_buffer.append(feedback)
 
-        executor = PresentationPlanExecutor(send_feedback=send_feedback)
+        executor = PresentationPlanExecutor(send_feedback=send_feedback, logger=logger)
         audio_manager = AudioPlaybackManager(send_feedback=send_feedback)
 
         # --- Key press handling ---

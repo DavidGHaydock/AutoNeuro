@@ -3,6 +3,7 @@ BlockManager class responsible for handling experimental blocks.
 This includes block transitions, duration checking, data collection, and task presentation.
 """
 
+import os
 import time
 import numpy as np
 from typing import List, Optional, Dict, Any
@@ -94,17 +95,12 @@ class BlockManager:
             elif task_name:  # Task blocks
                 self.logger.info(f"Task: {task_name}")
                 try:
-                    task_params = self._get_task_file_path(task_name)
-                    if task_params:
-                        if not hasattr(self.current_block, 'metadata'):
-                            self.current_block.metadata = {}
-                        self.current_block.metadata['task_params'] = task_params
-
-                        # You may want to use a PresentationPlanBuilder as in your StimPresenter refactor
-                        # For now, assume task_params is a plan or can be mapped to a plan
-                        # Here, just send task_params as the plan (adapt as needed)
-                        plan = self._build_plan_from_task_params(self.current_block.metadata)
-                        print(f"*in 1920s new york accent* HERES THE PLAN BOYS: {plan}")
+                    metadata = self._get_task_file_path(task_name)
+                    
+                    if metadata:
+                        self.current_block.metadata = metadata
+                        plan = self._build_plan_from_task_params(metadata)
+                        
                         self._send_presentation_plan(plan)
 
                         self.block_start_time = time.time()
@@ -144,11 +140,13 @@ class BlockManager:
         else:
             self.logger.warning("PresentationManager did not confirm start within timeout.")
 
+
     def _build_plan_from_task_params(self, metadata: dict) -> list:
-        # For now, just create a simple plan for demonstration
+        
+
         plan = []
         
-        task_params = metadata.task_params
+        task_params = metadata.get('task_params', {})
         
         stim_dur_sequence = task_params["stim_dur_sequence"]
         isi_sequence = task_params["isi_sequence"]
@@ -156,12 +154,18 @@ class BlockManager:
         stimulus_files = metadata.get('stimulus_files', [])
         sequence = metadata.get('sequence', [])
         
+        base_tasks_dir = os.path.join(self.config.base_dir, 'tasks')
+        
         if metadata.get("type") == "visual":
-            
             for i, file_path in enumerate(stimulus_files):
+                
+                abs_path = os.path.join(base_tasks_dir, file_path)
+                with open(abs_path, 'rb') as f:
+                    data = f.read()
+                
                 plan.append(
                     {'type': 'stimulus',
-                     'stimulus_data': open(file_path, 'rb').read(),
+                     'stimulus_data': data,
                      'stimulus_item': sequence[i] if i < len(sequence) else None,
                      'index': i, 
                      'total': len(stimulus_files),
@@ -173,9 +177,14 @@ class BlockManager:
         elif metadata.get("type") == "auditory":
 
             for i, file_path in enumerate(stimulus_files):
+                
+                abs_path = os.path.join(base_tasks_dir, file_path)
+                with open(abs_path, 'rb') as f:
+                    data = f.read()
+                
                 plan.append(
                     {'type': 'playing_audio',
-                    'stimulus_data': open(file_path, 'rb').read(),
+                    'stimulus_data': data,
                     'word': sequence[i] if i < len(sequence) else None,
                     'index': i,
                     'total': len(stimulus_files),
@@ -196,109 +205,43 @@ class BlockManager:
         return plan
 
     # ============================================================
-    # BLOCK DURATION CHECKING
+    # BLOCK STATUS CHECKING
     # ============================================================
 
-    def check_block_duration(self) -> bool:
-        """Check if current block has reached its target duration, including presentation completion."""
+    def check_block_status(self) -> bool:
+        """Check if block is completed (locally for dummy_data, via pipe for others)."""
         try:
-            if not self.current_block or not self.block_start_time:
+            if self.current_block.block_type == "dummy_data":
+                elapsed = time.time() - self.block_start_time
+                duration = getattr(self.config, 'n_dummy_seconds', 8)
+                if elapsed >= duration:
+                    self.logger.info("Dummy data block completed by timer.")
+                    return True
                 return False
-
-            time_elapsed = time.time() - self.block_start_time
-
-            # Safely get task_params, fallback to {}
-            task_params = self.current_block.metadata.get("task_params", {}) if self.current_block.metadata else {}
-
-            if self.current_block.block_type == "task":
-                stimulus_durations = task_params.get("stimulus_durations")
-                isis = task_params.get("inter_stimulus_intervals")
-                if stimulus_durations is None:
-                    stimulus_durations = self.current_block.metadata.get("stimulus_durations", [])
-                if isis is None:
-                    isis = self.current_block.metadata.get("inter_stimulus_intervals", [])
-
-                if stimulus_durations and isis:
-                    expected_duration = sum(stimulus_durations) + sum(isis)
-                    expected_points = len(stimulus_durations)
-                    self.logger.info(
-                        f"Derived block duration from stimuli: {expected_duration:.2f}s "
-                        f"({expected_points} stimuli)"
-                    )
+            # All other blocks: check pipe
+            if self._presentation_manager_status_pipe and self._presentation_manager_status_pipe.poll():
+                status = self._presentation_manager_status_pipe.recv()
+                stat = status.get('status')
+                if stat == 'completed':
+                    self.logger.info("PresentationManager reported completed presentation.")
+                    return True
+                elif stat == 'failed':
+                    self.logger.error("PresentationManager reported failed presentation.")
+                    return True
+                elif stat == 'quit_requested':
+                    self.logger.info("Quit requested during presentation.")
+                    return True
+                elif stat == 'spacebar_pressed':
+                    self.logger.info("Button pressed during presentation.")
+                elif stat == 'running':
+                    pass
                 else:
-                    expected_duration = task_params.get("task_duration") \
-                        or self.current_block.metadata.get("task_duration") \
-                        or getattr(self.config, "task_duration", 90.0)
-                    expected_points = task_params.get("expected_points_task") \
-                        or self.current_block.metadata.get("expected_points_task") \
-                        or 60
-                    self.logger.info(
-                        f"Block duration fell back to task_duration {expected_duration})"
-                    )
-
-            elif self.current_block.block_type == "rest":
-                expected_duration = task_params.get("rest_duration") \
-                    or self.current_block.metadata.get("rest_duration") \
-                    or getattr(self.config, "rest_duration", 30.0)
-                expected_points = task_params.get("expected_points_rest") \
-                    or self.current_block.metadata.get("expected_points_rest") \
-                    or getattr(self.config, "points_per_rest", 0)
-            else:
-                expected_duration = getattr(self.config, "burn_in_duration", 8.0)
-                expected_points = 0
-
-            time_criterion = time_elapsed >= expected_duration
-            points_received = len(self.current_block.data_points)
-            data_criterion = points_received >= expected_points
-
-            # -------------------------------------------------------------
-            # Presentation criterion (check with PresentationManager)
-            # -------------------------------------------------------------
-            presentation_criterion = True
-            if self._presentation_manager_status_pipe:
-                if self._presentation_manager_status_pipe.poll():
-                    status = self._presentation_manager_status_pipe.recv()
-                    stat = status.get('status')
-                    if stat == 'failed':
-                        self.logger.error("PresentationManager reported failed presentation.")
-                        return True
-                    elif stat == 'quit_requested':
-                        self.logger.info("Quit requested during presentation.")
-                        return True
-                    elif stat == 'spacebar_pressed':
-                        print("*** RECEIVED BUTTON PRESS ***")
-                        self.logger.info("Button pressed during presentation.")
-                        # handle feedback if needed
-                    elif stat == 'running':
-                        presentation_criterion = False
-                    elif stat == 'completed':
-                        presentation_criterion = True
-                        self.current_block.presentation_started = True
-                    else:
-                        self.logger.warning(f"Unknown presentation status: {stat}")
-
-            # -------------------------------------------------------------
-            # Verbose status updates (optional)
-            # -------------------------------------------------------------
-            if not hasattr(self, '_last_print_time') or time.time() - self._last_print_time >= 0.5:
-                status_msg = f"\rBlock timing check - Time: {time_elapsed:.2f}/{expected_duration:.2f}s [{'✓' if time_criterion else '×'}], "
-                status_msg += f"Points: {points_received}/{expected_points} [{'✓' if data_criterion else '×'}]"
-                if self.current_block.block_type == 'task':
-                    status_msg += f", Presentation: [{'✓' if presentation_criterion else '×'}]"
-                print(status_msg, end='', flush=True)
-                self._last_print_time = time.time()
-
-            if time_criterion and data_criterion and presentation_criterion:
-                print()
-                # Optionally handle feedback collection here
-                return True
-
+                    self.logger.warning(f"Unknown presentation status: {stat}")
             return False
-
         except Exception as e:
-            self.error_handler.handle_error(e, "block duration check")
+            self.error_handler.handle_error(e, "block status check")
             return False
-
+        
     # ============================================================
     # DATA & METRICS
     # ============================================================
@@ -378,12 +321,11 @@ class BlockManager:
     # ============================================================
 
     def _get_task_file_path(self, task_name: str) -> Optional[Dict[str, Any]]:
-        """Get task parameters for a given task name using pre-generated tasks only."""
         try:
-            task_data = self.task_loader.load_task(task_name)
-            if task_data:
+            metadata = self.task_loader.load_task(task_name)
+            if metadata:
                 self.logger.info(f"Loaded pre-generated task: {task_name}")
-                return task_data
+                return metadata
             else:
                 self.logger.error(f"No pre-generated variants found for task: {task_name}. Skipping this task.")
                 return None

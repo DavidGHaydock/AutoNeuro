@@ -187,7 +187,7 @@ class Pipeline:
             for modality in os.listdir(self.config.task_space_directory):
                 modality_path = os.path.join(self.config.task_space_directory, modality)
                 if os.path.isdir(modality_path):
-                    self.logger.info(f"Contents of {modality}: {os.listdir(modality_path)}")
+                    self.logger.info(f"={modality} validated.")
         self.logger.info(f"Task space loaded: {bool(self.task_space)}")
 
     def _establish_brain_connection(self):
@@ -401,8 +401,8 @@ class Pipeline:
             if data_point is not None:
                 self.block_manager.add_data_point(data_point)
 
-            # 3️. If block duration is reached → complete it
-            if self.block_manager.check_block_duration():
+            # 3️. Wait until the block is finished
+            if self.block_manager.check_block_status():
                 self.complete_block()
 
         except Exception as e:
