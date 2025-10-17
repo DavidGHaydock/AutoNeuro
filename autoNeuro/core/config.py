@@ -13,9 +13,8 @@ class Config:
     offline_mode: bool = True
     base_dir: str = "."
     experiment_duration: float = 1200.0
-    burn_in_duration: float = 10.0
     task_duration: float = 90.0
-    rest_duration: float = 30.0
+    between_task_wait_s: float = 5.0
     
     # input port to receive volumes
     port_number: int = 18000
@@ -64,19 +63,15 @@ class Config:
 
     # fMRI-specific (set these if using fMRI)
     tr_in_seconds: Optional[float] = 1.0
-    n_dummy_trs: Optional[int] = 8
+    n_dummy_seconds: Optional[int] = 8
     image_dimensions = (64, 64, 32)
-    
-    auditory_mask_path: Optional[str] = "Data/mask/custom/speechPerception_ROI01.nii"
-    visual_mask_path: Optional[str] = "Data/mask/custom/visualWords_ROI.nii"
-    
     
     # how long the acquisiton pipe will wait for the initial volume before it times out
     max_wait_time: float = 300.0
 
     def validate(self):
         """Quick validation for required fields."""
-        if self.tr_in_seconds is None or self.n_dummy_trs is None:
+        if self.tr_in_seconds is None or self.n_dummy_seconds is None:
             raise ValueError("FMRI config requires tr_in_seconds and n_dummy_trs")
         # TODO add more checks
 

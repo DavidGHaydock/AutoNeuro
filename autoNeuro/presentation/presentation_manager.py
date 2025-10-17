@@ -70,34 +70,52 @@ class PresentationPlanExecutor:
         self._goto_event(0)
 
     def step(self):
-        """
-        Check if the current event duration has elapsed and move to the next event if so.
-        """
         if not self.executing or not self.presentation_plan:
             return
-
+    
         now = time.time()
         current_event = self.presentation_plan[self.current_index]
-        event_duration = current_event.get('duration', 1.5)
+    
+        # Track which phase we're in for the current event
+        if not hasattr(self, 'in_isi'):
+            self.in_isi = False
+            self.phase_start_time = self.plan_start_time
+    
+        if not self.in_isi:
+            # Present stimulus
+            elapsed = now - self.phase_start_time
+            if elapsed >= current_event.get('stim_duration'):
+                # Now switch to ISI phase
+                isi_duration = current_event.get('isi_duration')
+                if isi_duration > 0:
+                    self.in_isi = True
+                    self.phase_start_time = now
+                    # Optionally call some method to switch display to ISI/fixation here
+                else:
+                    # No ISI, advance to next event
+                    self.current_index += 1
+                    self.in_isi = False
+                    self.phase_start_time = now
+        else:
+            # In ISI phase
+            elapsed = now - self.phase_start_time
+            if elapsed >= current_event.get('isi_duration', 0.0):
+                # Advance to next event
+                self.current_index += 1
+                self.in_isi = False
+                self.phase_start_time = now
+    
+        # Handle end of plan (as before)
+        if self.current_index >= len(self.presentation_plan):
+            self.executing = False
+            self.state = 'idle'
+            self.data = None
+            self._send_feedback({'type': 'completed'})
+            return
 
-        # Compute how much total time should have elapsed by the end of the current event
-        elapsed = now - self.plan_start_time
-        expected_end = sum(event.get('duration', 1.0) for event in self.presentation_plan[:self.current_index + 1]) #TODO this needs to use metadata of event durations
-
-        # If we've passed the current event's end time, move to the next one
-        if elapsed >= expected_end:
-            self.current_index += 1
-
-            # If there are no more events, mark execution as complete
-            if self.current_index >= len(self.presentation_plan):
-                self.executing = False
-                self.state = 'idle'
-                self.data = None
-                self._send_feedback({'type': 'completed'})
-                return
-
-            # Otherwise, transition to the next event
+        if not self.in_isi:
             self._goto_event(self.current_index)
+        # else: in ISI, so maybe display fixation or blank
 
     def _goto_event(self, idx: int):
         """
@@ -315,6 +333,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
                 command = cmd_conn.recv()
                 if command.get('command') == 'shutdown':
                     pyglet.app.exit()
+                    
                 elif command.get('command') == 'execute_presentation_plan':
                     executor.start_plan(command.get('data', []))
                     status_conn.send({'status': 'running'})
@@ -331,7 +350,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
             if state == 'playing_audio' and data and data.get('stimulus_data'):
                 audio_manager.play_audio(
                     data.get('stimulus_data'),
-                    data.get('duration', 1.5)
+                    data.get('stim_duration')
                 )
 
             # Send any feedback messages accumulated during this step

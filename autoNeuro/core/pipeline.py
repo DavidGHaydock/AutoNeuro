@@ -178,7 +178,7 @@ class Pipeline:
             self.experiment_manager.log_experiment_info(self.config)
         self.logger.info(f"Mode: {self.config.modality} ({'offline' if self.config.offline_mode else 'online'})")
         self.logger.info(f"Task duration: {self.config.task_duration}s")
-        self.logger.info(f"Rest duration: {self.config.rest_duration}s")
+        self.logger.info(f"Rest duration: {self.config.between_task_wait_s}s")
 
     def _validate_task_space(self):
         self.logger.info(f"Task space directory: {self.config.task_space_directory}")
@@ -259,9 +259,9 @@ class Pipeline:
 
                 processing_start = time.time()
 
-                # 3. Handle burn-in if we're still in that period
-                if self.timing_manager.in_burn_in_period():
-                    self.handle_burn_in(data_point)
+                # 3. Handle dummy data if we're still in that period
+                if self.timing_manager.in_dummy_data_period():
+                    self.handle_dummy_data(data_point)
                     continue
 
                 # 4. Process current block (task or rest)
@@ -361,26 +361,26 @@ class Pipeline:
     # 4. BLOCK MANAGEMENT
     # =========================================================
 
-    def handle_burn_in(self, data_point: DataPoint) -> None:
+    def handle_dummy_data(self, data_point: DataPoint) -> None:
         """
-        Manage the burn-in phase of the experiment.
-        - Starts a 'burn-in' block if none exists.
-        - Collects baseline data during this period.
+        Manage the dummy data at start of the experiment.
+        - Starts a 'dummy data' block if none exists.
+        - ignores volumes as they come through
         - Keeps the display neutral (handled by PresentationManager).
         """
         try:
             elapsed = time.time() - self.timing_manager.start_time
-            self.logger.info(f"Burn-in: {elapsed:.2f}s / {self.config.burn_in_duration:.2f}s")
+            self.logger.info(f"Dummy volumes: {elapsed:.2f}s / {self.config.n_dummy_seconds:.2f}s")
 
             if not self.block_manager.current_block:
-                self.block_manager.start_new_block('burn-in', None)
-                self.logger.info("Started burn-in block (no task presented)")
+                self.block_manager.start_new_block('dummy_data', None)
+                self.logger.info("Started dummy_data block (no task presented)")
 
             if data_point is not None:
                 self.block_manager.add_data_point(data_point)
 
         except Exception as e:
-            self.error_handler.handle_error(e, "burn-in period handling")
+            self.error_handler.handle_error(e, "dummy data period handling")
 
     def process_current_block(self, data_point: DataPoint) -> None:
         """

@@ -1,6 +1,6 @@
 """
 TimingManager class responsible for handling all timing-related functionality.
-This includes burn-in period management, timing statistics, and deviation handling.
+This includes dummy data period management, timing statistics, and deviation handling.
 """
 
 import time
@@ -43,14 +43,14 @@ class TimingManager:
         except Exception as e:
             self.error_handler.log_critical(e, "timing initialization")
 
-    def in_burn_in_period(self) -> bool:
-        """Check if we're still in burn-in period"""
+    def in_dummy_data_period(self) -> bool:
+        """Check if we're still in dummy_data period"""
         try:
             if not self.start_time:
                 return True
-            return (time.time() - self.start_time) < self.config.burn_in_duration
+            return (time.time() - self.start_time) < self.config.n_dummy_seconds
         except Exception as e:
-            self.error_handler.handle_error(e, "burn-in check")
+            self.error_handler.handle_error(e, "dummy data check")
             return False
 
     def handle_timing_deviation(self, data_point: DataPoint) -> bool:

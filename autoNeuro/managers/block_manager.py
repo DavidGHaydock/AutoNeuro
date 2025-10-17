@@ -76,16 +76,16 @@ class BlockManager:
             # Handle different block types
             # -------------------------------------------------------------
 
-            # Handle burn-in block
-            if block_type == 'burn-in':
-                plan = [{'type': 'burn_in', 'duration': getattr(self.config, 'burn_in_duration', 5.0), 'text': "Preparing experiment..."}]
+            # Handle dummy data 
+            if block_type == 'dummy_data':
+                plan = [{'type': 'dummy_data', 'duration': getattr(self.config, 'n_dummy_seconds', 8), 'text': "Preparing experiment..."}]
                 self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
 
             # Handle rest block
             elif block_type == 'rest':
-                plan = [{'type': 'rest', 'duration': getattr(self.config, 'rest_duration', 30.0), 'instructions': "Please rest. Keep your eyes open and stay still."}]
+                plan = [{'type': 'rest', 'duration': getattr(self.config, 'between_task_wait_s', 5.0), 'instructions': "Rest Block. Please keep your eyes open and stay still."}]
                 self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
@@ -103,7 +103,8 @@ class BlockManager:
                         # You may want to use a PresentationPlanBuilder as in your StimPresenter refactor
                         # For now, assume task_params is a plan or can be mapped to a plan
                         # Here, just send task_params as the plan (adapt as needed)
-                        plan = self._build_plan_from_task_params(task_params)
+                        plan = self._build_plan_from_task_params(self.current_block.metadata)
+                        print(f"*in 1920s new york accent* HERES THE PLAN BOYS: {plan}")
                         self._send_presentation_plan(plan)
 
                         self.block_start_time = time.time()
@@ -129,8 +130,8 @@ class BlockManager:
 
         # Wait for confirmation (non-blocking, but with timeout)
         start_wait = time.time()
-        max_wait_time = 10.0
-        while time.time() - start_wait < max_wait_time:
+
+        while time.time() - start_wait < self.config.max_wait_time:
             if self._presentation_manager_status_pipe.poll():
                 status = self._presentation_manager_status_pipe.recv()
                 if status.get('status') == 'running':
@@ -143,24 +144,53 @@ class BlockManager:
         else:
             self.logger.warning("PresentationManager did not confirm start within timeout.")
 
-    def _build_plan_from_task_params(self, task_params: dict) -> list:
-        # TODO: Integrate your PresentationPlanBuilder here if needed
+    def _build_plan_from_task_params(self, metadata: dict) -> list:
         # For now, just create a simple plan for demonstration
         plan = []
-        if task_params.get("type") == "visual":
-            # Example: build from files and sequence
-            stimulus_files = task_params.get('stimulus_files', [])
-            sequence = task_params.get('sequence', [])
+        
+        task_params = metadata.task_params
+        
+        stim_dur_sequence = task_params["stim_dur_sequence"]
+        isi_sequence = task_params["isi_sequence"]
+        
+        stimulus_files = metadata.get('stimulus_files', [])
+        sequence = metadata.get('sequence', [])
+        
+        if metadata.get("type") == "visual":
+            
             for i, file_path in enumerate(stimulus_files):
-                plan.append({'type': 'stimulus', 'stimulus_data': open(file_path, 'rb').read(), 'stimulus_item': sequence[i] if i < len(sequence) else None, 'index': i, 'total': len(stimulus_files), 'duration': 1.5})
-        elif task_params.get("type") == "auditory":
-            sequence = task_params.get('sequence', [])
-            stimulus_files = task_params.get('stimulus_files', [])
+                plan.append(
+                    {'type': 'stimulus',
+                     'stimulus_data': open(file_path, 'rb').read(),
+                     'stimulus_item': sequence[i] if i < len(sequence) else None,
+                     'index': i, 
+                     'total': len(stimulus_files),
+                     'stim_duration': stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0,
+                     'isi_duration': isi_sequence[i] if i < len(isi_sequence) else 0.0
+                     }
+                )
+        
+        elif metadata.get("type") == "auditory":
+
             for i, file_path in enumerate(stimulus_files):
-                plan.append({'type': 'playing_audio', 'stimulus_data': open(file_path, 'rb').read(), 'word': sequence[i] if i < len(sequence) else None, 'index': i, 'total': len(stimulus_files), 'duration': 1.5})
+                plan.append(
+                    {'type': 'playing_audio',
+                    'stimulus_data': open(file_path, 'rb').read(),
+                    'word': sequence[i] if i < len(sequence) else None,
+                    'index': i,
+                    'total': len(stimulus_files),
+                    'stim_duration': stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0,
+                    'isi_duration': isi_sequence[i] if i < len(isi_sequence) else 0.0
+                    }
+                )
+            
+        if len(stimulus_files) != len(stim_dur_sequence):
+            self.logger.warning(f"Number of stimulus files ({len(stimulus_files)}) does not match number of stim durations ({len(stim_dur_sequence)}).")
+        
         else:
             # fallback to rest or generic plan
             plan.append({'type': 'rest', 'duration': 30.0, 'instructions': 'Please rest.'})
+        
         # Add 'done' marker
         plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
         return plan
@@ -276,8 +306,10 @@ class BlockManager:
     def add_data_point(self, data_point: DataPoint) -> None:
         """Add a data point to the current block."""
         try:
-            if self.current_block and self.current_block.block_type != 'burn-in':
+            if self.current_block and self.current_block.block_type != 'dummy_data':
                 self.current_block.add_data_point(data_point)
+            elif self.current_block and self.current_block.block_type == 'dummy_data':
+                self.logger.debug("Ignoring incoming volumes during dummy_data block.")
         except Exception as e:
             self.error_handler.handle_error(e, "data point addition")
 
