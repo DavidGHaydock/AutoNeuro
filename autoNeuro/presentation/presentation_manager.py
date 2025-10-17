@@ -26,10 +26,10 @@ from pyglet.window import key
 from io import BytesIO
 import logging
 
-# --- Audio Backend ---
-from pydub import AudioSegment
-from pydub.playback import play
-
+# --- Audio ---
+import io
+import sounddevice as sd
+import soundfile as sf
 
 # =========================================================
 #  PRESENTATION PLAN EXECUTION
@@ -233,27 +233,27 @@ class PresentationRenderer:
 class AudioPlaybackManager:
     """
     Handles audio playback for auditory events in the presentation plan.
-    Uses pydub to play WAV audio from bytes.
+    Uses sounddevice to play WAV audio from bytes.
     """
 
-    def __init__(self, send_feedback: Callable[[dict], None]):
+    def __init__(self, send_feedback):
         self._send_feedback = send_feedback
-        self._audio_method = 'pydub'  # Optionally change to pygame or pyglet.media
 
     def play_audio(self, audio_bytes: bytes, duration: float):
         """
         Play audio from raw bytes. Sends feedback on success or failure.
         """
         try:
-            audio_stream = BytesIO(audio_bytes)
-            audio_segment = AudioSegment.from_wav(audio_stream)
-            play(audio_segment)
+            audio_stream = io.BytesIO(audio_bytes)
+            data, samplerate = sf.read(audio_stream, dtype='float32')
 
-            # Notify main process that playback finished
+            sd.play(data, samplerate)
+            sd.wait()  # Block until playback is finished
+
             self._send_feedback({'type': 'audio_played', 'duration': duration})
         except Exception as e:
-            # Send error feedback if playback fails
             self._send_feedback({'type': 'audio_failed', 'error': str(e)})
+
 
 
 # =========================================================

@@ -22,5 +22,5 @@ scikit-optimize>=0.10.0 # for Bayesian optimisation
 seaborn>=0.12.0
 # Additional dependencies for cross-platform compatibility
 pyyaml>=6.0
-pydub>=0.25.1  # Audio processing (requires ffmpeg)
-pygame>=2.0.0  # Audio playback backend for pydub
+sounddevice # audio presentation
+soundfile

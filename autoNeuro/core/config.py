@@ -46,7 +46,7 @@ class Config:
     timing_tolerance: float = 0.1
 
     # Display & stimulus
-    screen_number: int = 1
+    screen_number: int = 0
     keypress_code: int = 54 # keycode for keyoboard number 6, which maps to right index finger for button box
     stimulus_timing: Dict[str, float] = field(default_factory=lambda: {
         "instruction_duration": 15.0,
