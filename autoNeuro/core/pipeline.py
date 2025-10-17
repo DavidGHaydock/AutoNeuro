@@ -226,12 +226,9 @@ class Pipeline:
         self.logger.info("Display system started successfully (PresentationManager)")
         return True
 
-    def _create_initial_data_point(self, reference_data):
-        self.logger.info("Creating initial data point...")
-        preproc = self.preprocessor
-
-        processed = preproc.preprocess(reference_data, self.preproc_state)
-
+    def _create_initial_data_point(self, processed):
+        self.logger.info("Creating initial data point from preprocessed data...")
+    
         return DataPoint(
             timestamp=self.timing_manager.start_time,
             data=processed,
@@ -429,7 +426,7 @@ class Pipeline:
             # 1️. Retrieve block data
             block_data = self.block_manager.get_block_data()
 
-            # 2️. Compute metric (may include preprocessing)
+            # 2️. Compute metric
             metric_value = self._finalize_block_metrics(block_data)
 
             # 3️. Record block result for experiment tracking
@@ -496,11 +493,6 @@ class Pipeline:
         self.data_logger.debug(f"Data shape: {block_data.shape}")
         self.data_logger.debug(f"Data mean: {np.mean(block_data):.4f}")
         self.data_logger.debug(f"Data std: {np.std(block_data):.4f}")
-
-        # EEG block-level preprocessing
-        preproc = self.preprocessor or self.config.preprocessor
-        if self.config.modality.lower() == 'eeg':
-            block_data = self._preprocess_eeg_block(block_data, preproc)
 
         # Compute the metric
         metric_value = self.metrics.compute_target_metric(block_data)

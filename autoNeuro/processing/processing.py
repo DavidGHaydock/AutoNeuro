@@ -80,10 +80,10 @@ class FMRIProcessor(Preprocessor):
             
             
             mask_image_directory = os.path.join(base_dir, 'Data', 'mask')
-            self.mask_img_name = self.folder_image_checker(mask_image_directory)
+            self.mask_img_name = self._folder_image_checker(mask_image_directory)
             
             stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
-            self.stand_img_name = self.folder_image_checker(stand_image_directory)
+            self.stand_img_name = self._folder_image_checker(stand_image_directory)
 
             # ----------------------------------------------------------------
             # 1. Skull-strip the first volume
@@ -102,7 +102,7 @@ class FMRIProcessor(Preprocessor):
             # ----------------------------------------------------------------
             # 2. Register standard parcel mask into native skull stripped space
             # ----------------------------------------------------------------
-            parcel_in_native, img_vol = self.initialise_mask_in_native_space(
+            parcel_in_native, img_vol = self._initialise_mask_in_native_space(
                 base_directory=base_dir,
                 brain=stripped_native.numpy(),
                 mask_name=self.mask_img_name,
@@ -328,7 +328,7 @@ class FMRIProcessor(Preprocessor):
             
             # Register to native space
             initial_volume = ants.from_numpy(brain, direction=standard_img.direction, spacing=standard_img.spacing)
-            native_to_standard_reg = self.register_and_align_image(brain, standard_img, init_flag=1)
+            native_to_standard_reg = self._register_and_align_image(brain, standard_img, init_flag=1)
             maskWarped = ants.apply_transforms(
                 fixed=initial_volume,
                 moving=mask_img,

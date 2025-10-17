@@ -23,13 +23,19 @@ warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 
 warnings.filterwarnings("ignore", message=".*alltrue.*")
 warnings.filterwarnings("ignore", message=".*t of last frame.*")
 
+
+def plain_warning_handler(message, category, filename, lineno, file=None, line=None):
+    print(f"{category.__name__}: {message} (from {filename}:{lineno})")
+
+warnings.showwarning = plain_warning_handler
+
+_original_showwarning = warnings.showwarning
+
 def warning_handler(message, category, filename, lineno, file=None, line=None):
-    if hasattr(warning_handler, 'logger'):
+    if hasattr(warning_handler, 'logger') and warning_handler.logger is not None:
         warning_handler.logger.warning(f"{category.__name__}: {message}")
     else:
-        warnings.showwarning(message, category, filename, lineno, file, line)
-
-warnings.showwarning = warning_handler
+        _original_showwarning(message, category, filename, lineno, file, line)
 
 # ---------------------------------------------------------------------
 # Add project root to sys.path for absolute imports
@@ -97,7 +103,7 @@ class MainApplication:
         # Configure logger and error handler
         self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")
         self.error_handler = ErrorHandler(self.logger)
-
+        
         self.pipeline = None
 
         self.logger.info("MainApplication initialized")

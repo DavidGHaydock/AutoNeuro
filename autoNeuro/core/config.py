@@ -21,7 +21,7 @@ class Config:
     port_number: int = 18000
 
     # Preprocessing & metrics
-    target_metric: str = "mean_bold"
+    target_metric: str = "two_regions_glm_diff"
     agent_type: str = "bayesian"
     agent_threshold: float = 0.1
     bayesian_min_samples: int = 5

@@ -38,8 +38,8 @@ class MetricsCalculator:
             metric = None
             metric_func_name = self.config.target_metric
 
-            if metric_func_name == 'mean_bold':
-                metric = self.compute_mean_bold(data)
+            if metric_func_name == 'two_regions_glm_diff':
+                metric = self._two_regions_glm_diff(data)
             elif metric_func_name == 'von_neumann_entropy':
                  metric = self.compute_von_neumann_entropy(data)
             else:
@@ -60,46 +60,47 @@ class MetricsCalculator:
 # -------------------------------------------------------------
 # METRIC FUNCTIONS (Add or change these to add new metrics
 # - specify changes in the elif train in "compute_target_metric" above)
+# ensure that the output of your metric function is always a single float value
 # -------------------------------------------------------------
 
-    def compute_mean_bold(self, data: np.ndarray) -> float:
-        """Compute mean BOLD signal using custom Neurosynth masks."""
+    def _two_regions_glm_diff(self, data: np.ndarray) -> float:
+        """get the difference between the two regions in the parcellation mask"""
         try:
             if np.isnan(data).any():
                 if self.logger:
                     self.logger.warning("NaN values detected in BOLD data")
                 data = np.nan_to_num(data, nan=0.0)
             
-            # Check if we have custom mask data (2 features) or Schaefer data (200 features)
+            # make sure we have the 2 parcels
             if data.shape[1] == 2:
-                # Custom mask data: [auditory_mean, visual_mean] for each timepoint
-                auditory_means = data[:, 0]  # All auditory means across time
-                visual_means = data[:, 1]    # All visual means across time
-                
-                # Calculate mean across time for each region
-                audio_mean_value = np.mean(auditory_means)
-                vis_mean_value = np.mean(visual_means)
-                
-                if self.logger:
-                    self.logger.debug(f"Custom mask BOLD: auditory_mean={audio_mean_value:.3f}, visual_mean={vis_mean_value:.3f}")
-            else:
-                # Fallback to Schaefer regions (original behavior)
-                auditory_regions = [20, 21, 123, 124]
-                visual_regions = [1, 2, 102, 103]
-                
-                audio_region_data = data[:, auditory_regions]
-                audio_mean_value = np.mean(audio_region_data)
-                vis_region_data = data[:, visual_regions]
-                vis_mean_value = np.mean(vis_region_data)
-                
-                if self.logger:
-                    self.logger.debug(f"Schaefer BOLD: auditory_regions={auditory_regions}, visual_regions={visual_regions}")
+                import numpy as np
 
-            mean_value = (audio_mean_value - vis_mean_value)
-            return mean_value
+                region_a = data[:, 0]
+                region_b = data[:, 1]
+                
+                # 1. Convert each to % signal change to reduce TSNR
+                region_a_rel = (region_a - np.mean(region_a)) / np.mean(region_a)
+                region_b_rel = (region_b - np.mean(region_b)) / np.mean(region_b)
+                
+                # 2. Compute the difference signal (contrast)
+                diff_signal = region_a_rel - region_b_rel
+                
+                # 3. Build your task design regressor (e.g. convolved with HRF)
+                #task = convolved_task  # shape (T,)
+                #X = np.column_stack([np.ones_like(task), task])
+                
+                # 4. Fit GLM to the difference signal
+                #beta_diff = np.linalg.lstsq(X, diff_signal, rcond=None)[0][1]
+                
+                difference_metric = diff_signal#beta_diff  # > 0 means A > B during the task
+
+            else:
+                self.logger.error("Mask has more than two regions, difference computation not possible.")
+                
+            return difference_metric
             
         except Exception as e:
-            self.error_handler.handle_error(e, "mean BOLD computation")
+            self.error_handler.handle_error(e, "cohens d computation")
             raise
 
 

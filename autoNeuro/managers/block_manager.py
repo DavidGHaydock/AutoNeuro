@@ -16,7 +16,7 @@ class BlockManager:
     """
     BlockManager requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
 
-    Now requires task_space as an explicit argument.
+    Requires task_space as an explicit argument.
     """
 
     def __init__(
