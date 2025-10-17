@@ -22,7 +22,6 @@ class Config:
 
     # Preprocessing & metrics
     target_metric: str = "mean_bold"
-    preprocessing_mode: str = "custom_masks"  # 'voxel_wise', 'parcellated', 'custom_masks'
     agent_type: str = "bayesian"
     agent_threshold: float = 0.1
     bayesian_min_samples: int = 5
@@ -86,8 +85,3 @@ class Config:
 
 config = Config()
 config.validate()
-
-# Usage: import config from this module and pass it to all classes/functions that need it.
-# Example:
-# from core import config
-# my_manager = BlockManager(config)

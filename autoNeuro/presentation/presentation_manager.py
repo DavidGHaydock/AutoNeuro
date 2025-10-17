@@ -13,7 +13,8 @@ Usage:
     # 2. Send presentation plans and commands via a multiprocessing Pipe.
     # 3. Receive feedback/events via a Pipe.
 
-Drop-in ready for replacing PersistentWindowManager and StimPresenter process logic.
+This class is designed to replace PersistentWindowManager and StimPresenter process logic
+with a single unified process handling both visual and auditory presentation.
 """
 
 import time
@@ -28,10 +29,26 @@ from io import BytesIO
 from pydub import AudioSegment
 from pydub.playback import play
 
+
+# =========================================================
+#  PRESENTATION PLAN EXECUTION
+# =========================================================
+
 class PresentationPlanExecutor:
     """
-    Handles the logic for executing a presentation plan: timing, state transitions.
+    Handles the logic for executing a presentation plan:
+    - Manages timing and state transitions
+    - Steps through events defined in the plan
+    - Sends feedback back to the main process
+
+    Each plan is a list of events (dicts) like:
+    {
+        "type": "stimulus",
+        "duration": 1.5,
+        "stimulus_data": <bytes>  # optional
+    }
     """
+
     def __init__(self, send_feedback: Callable[[dict], None]):
         self.presentation_plan: Optional[List[dict]] = None
         self.current_index = 0
@@ -43,6 +60,9 @@ class PresentationPlanExecutor:
         self._audio_playing = False
 
     def start_plan(self, plan: List[dict]):
+        """
+        Start executing a new presentation plan from the beginning.
+        """
         self.presentation_plan = plan
         self.current_index = 0
         self.plan_start_time = time.time()
@@ -50,44 +70,78 @@ class PresentationPlanExecutor:
         self._goto_event(0)
 
     def step(self):
+        """
+        Check if the current event duration has elapsed and move to the next event if so.
+        """
         if not self.executing or not self.presentation_plan:
             return
+
         now = time.time()
         current_event = self.presentation_plan[self.current_index]
         event_duration = current_event.get('duration', 1.5)
+
+        # Compute how much total time should have elapsed by the end of the current event
         elapsed = now - self.plan_start_time
-        expected_end = sum(event.get('duration', 1.0) for event in self.presentation_plan[:self.current_index+1])
+        expected_end = sum(event.get('duration', 1.0) for event in self.presentation_plan[:self.current_index + 1]) #TODO this needs to use metadata of event durations
+
+        # If we've passed the current event's end time, move to the next one
         if elapsed >= expected_end:
             self.current_index += 1
+
+            # If there are no more events, mark execution as complete
             if self.current_index >= len(self.presentation_plan):
                 self.executing = False
                 self.state = 'idle'
                 self.data = None
                 self._send_feedback({'type': 'completed'})
                 return
+
+            # Otherwise, transition to the next event
             self._goto_event(self.current_index)
 
-    def _goto_event(self, idx):
+    def _goto_event(self, idx: int):
+        """
+        Update the internal state to reflect the new event.
+        """
         event = self.presentation_plan[idx]
         self.state = event.get('type', 'unknown')
         self.data = event
-        # Optionally, send feedback for event transitions here if needed.
+        # Optional: Could send a feedback message here for debugging or logging.
 
     def get_current(self):
+        """
+        Return the current event's state name and data dictionary.
+        """
         return self.state, self.data
+
+
+# =========================================================
+#  VISUAL RENDERING
+# =========================================================
 
 class PresentationRenderer:
     """
-    Handles drawing to the pyglet window, given the current state and data.
+    Handles drawing to the Pyglet window based on the current state and event data.
+    Supports:
+    - Displaying images from stimulus data
+    - Showing instructional or feedback text
     """
+
     def __init__(self, window):
         self.window = window
         self.sprite = None
 
     def draw(self, state: str, data: Optional[dict]):
+        """
+        Draws the appropriate content for the current state.
+        - If stimulus data is present, tries to display it as an image.
+        - Otherwise, displays state-specific text.
+        """
         self.window.clear()
+
         if state == 'stimulus' and data and data.get('stimulus_data'):
             try:
+                # Convert bytes to a Pyglet image and display it centered
                 image_stream = BytesIO(data.get('stimulus_data'))
                 image = pyglet.image.load('_', file=image_stream)
                 self.sprite = pyglet.sprite.Sprite(image)
@@ -95,12 +149,17 @@ class PresentationRenderer:
                 self.sprite.y = (self.window.height - self.sprite.height) // 2
                 self.sprite.draw()
             except Exception as e:
+                # If image rendering fails, show an error message
                 self._draw_text(f"Error displaying stimulus: {e}", font_size=32)
         else:
+            # Display state-appropriate text label
             label_text, font_size = self._label_for_state(state, data)
             self._draw_text(label_text, font_size)
 
     def _label_for_state(self, state, data):
+        """
+        Map states to display text and font sizes.
+        """
         if state == 'burn_in':
             return "Preparing experiment...", 24
         elif state == 'rest':
@@ -119,6 +178,9 @@ class PresentationRenderer:
             return "Waiting...", 24
 
     def _draw_text(self, text: str, font_size: int = 36):
+        """
+        Draw centered multiline text in the window.
+        """
         if not self.window:
             return
         label = pyglet.text.Label(
@@ -136,29 +198,57 @@ class PresentationRenderer:
         )
         label.draw()
 
+
+# =========================================================
+#  AUDIO PLAYBACK
+# =========================================================
+
 class AudioPlaybackManager:
     """
     Handles audio playback for auditory events in the presentation plan.
+    Uses pydub to play WAV audio from bytes.
     """
+
     def __init__(self, send_feedback: Callable[[dict], None]):
         self._send_feedback = send_feedback
-        self._audio_method = 'pydub'  # Switch to pygame or pyglet.media if needed
+        self._audio_method = 'pydub'  # Optionally change to pygame or pyglet.media
 
     def play_audio(self, audio_bytes: bytes, duration: float):
+        """
+        Play audio from raw bytes. Sends feedback on success or failure.
+        """
         try:
             audio_stream = BytesIO(audio_bytes)
             audio_segment = AudioSegment.from_wav(audio_stream)
             play(audio_segment)
-            # Could optionally send feedback before/after playback
+
+            # Notify main process that playback finished
             self._send_feedback({'type': 'audio_played', 'duration': duration})
         except Exception as e:
+            # Send error feedback if playback fails
             self._send_feedback({'type': 'audio_failed', 'error': str(e)})
+
+
+# =========================================================
+#  MAIN PROCESS ENTRY POINT
+# =========================================================
 
 def run_presentation_manager_process(cmd_conn, status_conn, window_size, config):
     """
-    Unified process entry point for presentation: visual and auditory.
+    Unified entry point for the presentation process.
+    - Creates the Pyglet window
+    - Sets up rendering, execution, and audio components
+    - Listens for commands from the main process
+    - Sends status updates and feedback back to the main process
+
+    Args:
+        cmd_conn: Pipe for receiving commands from main process
+        status_conn: Pipe for sending feedback/status back
+        window_size: (width, height) tuple for display
+        config: Configuration object with screen_number and keypress_code attributes
     """
     try:
+        # --- Create window on the selected screen ---
         screens = pyglet.canvas.get_display().get_screens()
         screen_index = config.screen_number
         selected_screen = screens[screen_index] if screen_index < len(screens) else screens[0]
@@ -171,27 +261,44 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
             fullscreen=False,
             screen=selected_screen
         )
+
+        # --- Initialize presentation components ---
         renderer = PresentationRenderer(window)
         feedback_buffer = []
+
+        # Helper function to queue feedback events
         def send_feedback(feedback):
             feedback_buffer.append(feedback)
+
         executor = PresentationPlanExecutor(send_feedback=send_feedback)
         audio_manager = AudioPlaybackManager(send_feedback=send_feedback)
+
+        # --- Key press handling ---
         last_spacebar_time = [0]
         spacebar_debounce_interval = 0.2
 
         @window.event
         def on_draw():
+            """
+            Called by Pyglet every frame. Renders the current state.
+            """
             state, data = executor.get_current()
             renderer.draw(state, data)
 
         @window.event
         def on_key_press(symbol, modifiers=None):
+            """
+            Handle keypress events:
+            - Q: Quit experiment
+            - config.keypress_code: Register a button press (debounced)
+            - All others: forward event upstream
+            """
             now = time.time()
             if symbol == key.Q:
                 status_conn.send({'status': 'quit_requested'})
                 pyglet.app.exit()
             elif symbol == config.keypress_code:
+                # Debounce to avoid duplicate rapid presses
                 if now - last_spacebar_time[0] < spacebar_debounce_interval:
                     return
                 last_spacebar_time[0] = now
@@ -199,7 +306,11 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
             else:
                 status_conn.send({'status': 'key_press', 'symbol': symbol, 'modifiers': modifiers})
 
+        # --- Command processing from main process ---
         def process_commands(dt):
+            """
+            Poll for commands from the main process (e.g., start plan, shutdown).
+            """
             while cmd_conn.poll():
                 command = cmd_conn.recv()
                 if command.get('command') == 'shutdown':
@@ -208,8 +319,13 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
                     executor.start_plan(command.get('data', []))
                     status_conn.send({'status': 'running'})
 
+        # --- Stepping logic for plan execution ---
         def step_executor(dt):
+            """
+            Periodically advance the presentation plan and handle audio playback.
+            """
             executor.step()
+
             # If current event is auditory, trigger audio playback
             state, data = executor.get_current()
             if state == 'playing_audio' and data and data.get('stimulus_data'):
@@ -217,19 +333,25 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
                     data.get('stimulus_data'),
                     data.get('duration', 1.5)
                 )
-            # Flush feedback events to main process as they occur
+
+            # Send any feedback messages accumulated during this step
             while feedback_buffer:
                 status_conn.send(feedback_buffer.pop(0))
 
+        # --- Start event loop ---
         status_conn.send({'status': 'ready'})
-        pyglet.clock.schedule_interval(process_commands, 0.05)
-        pyglet.clock.schedule_interval(step_executor, 0.02)
+        pyglet.clock.schedule_interval(process_commands, 0.05)  # Check for commands ~20Hz
+        pyglet.clock.schedule_interval(step_executor, 0.02)     # Step executor ~50Hz
         pyglet.app.run()
         status_conn.send({'status': 'completed'})
+
     except Exception as e:
+        # Report any unhandled errors upstream
         print(traceback.format_exc())
         status_conn.send({'status': 'error', 'error': str(e)})
+
     finally:
+        # Ensure pipes are closed when the process ends
         try:
             cmd_conn.close()
             status_conn.close()
