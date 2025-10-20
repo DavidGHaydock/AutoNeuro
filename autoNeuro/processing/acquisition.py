@@ -13,7 +13,7 @@ from utils.error_handling import ErrorHandler
 
 class DataAcquisition:
     
-    def __init__(self, config, logger=None, experiment_manager=None):
+    def __init__(self, config, logger=None, experiment_folder=None):
         self.config = config
         self.logger = logger
         self.error_handler = ErrorHandler(self.logger)
@@ -21,6 +21,7 @@ class DataAcquisition:
         self.sender_process = None
         self.is_connected = False
         self.control_pipe = None  # for block control
+        self.experiment_folder = experiment_folder
 
     def establish_connection(self, control_pipe=None) -> Optional[np.ndarray]:
         """
@@ -175,12 +176,19 @@ class DataAcquisition:
                     continue
     
                 elif mode == "task":
+                    
+                    debug_folder = os.path.join(
+                        self.experiment_folder,
+                        "debug_preprocessing"
+                    )
+                    os.makedirs(debug_folder, exist_ok=True)
+                    
                     if not is_initialised:
                         t0 = time.time()
                         processed, preproc_state = preprocessor.initialise(
                             raw_volume,
                             base_dir=self.config.base_dir,
-                            experiment_folder=getattr(self.config, "experiment_folder", None)
+                            experiment_folder=debug_folder
                         )
                         t1 = time.time()
                         if self.logger:

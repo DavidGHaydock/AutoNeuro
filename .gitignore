@@ -101,6 +101,9 @@ poetry.lock
 # JetBrains IDEs
 .idea/
 
+# spyder IDEs
+.spyproject/
+
 # macOS
 .DS_Store
 
@@ -112,6 +115,8 @@ desktop.ini
 logs/
 **/logs/
 *.log
+
+
 
 # Project-specific (from old autoNeuro/.gitignore)
 /src/testData/

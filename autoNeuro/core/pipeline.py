@@ -70,7 +70,7 @@ class Pipeline:
 
         # Data acquisition and control pipe
         self.control_parent, self.control_child = Pipe()
-        self.acquisition = DataAcquisition(config, logger=self.data_logger, experiment_manager=experiment_manager)
+        self.acquisition = DataAcquisition(config, logger=self.data_logger, experiment_folder=experiment_folder)
 
     def initialise(self):
         self.logger.info("\n=== Pipeline Initialization ===")
