@@ -31,15 +31,16 @@ class TaskManager:
         in_burning_phase: bool,
         previous_metric: Optional[float] = None, 
         completed_task_name: str = None,
-        completed_task_metric: float = None
+        completed_task_metric: float = None,
+        exclude=None
     ) -> str:
         """Select next task based on current phase and agent type."""
         try:
             if in_burning_phase:
-                # During burn-in phase, select random task
+                # During burn-in phase, select pseudo-random task (no repeats)
                 from managers.agent import select_random_task
-                selected_task = select_random_task(self.task_space)
-                self.logger.info(f"Burning phase: selected random task: {selected_task}")
+                selected_task = select_random_task(self.task_space, exclude=exclude)
+                self.logger.info(f"Burning phase: selected pseudo-random task: {selected_task}")
                 return selected_task
             else:
                 # After burn-in phase, use agent for task selection

@@ -87,15 +87,21 @@ class BlockManager:
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
 
-            # Handle rest block
+            # handle rest block
             elif block_type == 'rest':
-                
-                duration = getattr(self.config, 'between_task_wait_s', 5.0)
-                
-                plan = [{'type': 'rest', 'duration': duration, 'instructions': "Rest Block. Please keep your eyes open and stay still."}]
+                min_rest = getattr(self.config, 'min_rest_s', 5.0)
+                duration = min_rest
+            
+                plan = [{
+                    'type': 'rest',
+                    'duration': min_rest,
+                    'instructions': "Rest Block. Please keep your eyes open and stay still."
+                }]
                 self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
+            
+                self.logger.info(f"Started rest block: minimum {min_rest}s. Will wait longer if agent decision not ready.")
 
             # Handle task block
             elif task_name:  # Task blocks
@@ -258,43 +264,32 @@ class BlockManager:
             # ---------------------------
             # Dummy data block
             # ---------------------------
-            if block_type == "dummy_data":
-                duration = getattr(self.config, 'n_dummy_seconds', 8)
-                if elapsed >= duration:
-                    if have_enough_volumes():
-                        self.logger.info(
-                            f"Dummy data block complete: received {received_vols}/{expected_vols} volumes."
-                        )
-                        return True
-                    else:
-                        self.logger.info(
-                            f"Dummy data timer elapsed but only {received_vols}/{expected_vols} volumes received. Waiting..."
-                        )
+            if self.current_block.block_type == "dummy_data":
+                expected_volumes = getattr(self.config, 'n_dummy_volumes', 8)
+                if len(self.current_block.data_points) >= expected_volumes:
+                    self.logger.info("Dummy data block completed by volume count.")
+                    return True
                 return False
+
     
             # ---------------------------
             # Rest block
             # ---------------------------
-            if block_type == "rest":
-                duration = getattr(self.config, 'between_task_wait_s', 5)
-                if elapsed >= duration:
-                    if have_enough_volumes():
-                        self.logger.info(
-                            f"Rest block complete: received {received_vols}/{expected_vols} volumes."
-                        )
-                        return True
-                    else:
-                        self.logger.info(
-                            f"Rest block timer elapsed but only {received_vols}/{expected_vols} volumes received. Waiting..."
-                        )
-    
-                # optional overrun safeguard
-                if elapsed >= duration + 2 * self.config.tr_in_seconds:  # 👈 NEW safety net
-                    self.logger.warning(
-                        f"Rest block overran by >2 TRs. Proceeding with {received_vols}/{expected_vols} volumes."
-                    )
+            if self.current_block.block_type == "rest":
+                elapsed = time.time() - self.block_start_time
+                min_rest = getattr(self.config, 'min_rest_s', 5.0)
+            
+                # Still in the minimum rest window — don't end the block yet
+                if elapsed < min_rest:
+                    return False
+            
+                # After min_rest, only end the rest block if agent has made a decision
+                if self.agent_decision_ready():
+                    self.logger.info("Minimum rest elapsed and agent decision ready — ending rest block.")
                     return True
-                return False
+                else:
+                    self.logger.info("Minimum rest elapsed, but agent decision not ready — continuing rest.")
+                    return False
     
             # ---------------------------
             # Task blocks
@@ -340,7 +335,13 @@ class BlockManager:
             self.error_handler.handle_error(e, "block status check")
             return False
 
-        
+    def agent_decision_ready(self) -> bool:
+        """
+        Returns True if the agent has made a decision for the next task.
+        Replace this with your actual logic.
+        """
+        return getattr(self, "next_task", None) is not None
+
     # ============================================================
     # DATA & METRICS
     # ============================================================
@@ -348,10 +349,8 @@ class BlockManager:
     def add_data_point(self, data_point: DataPoint) -> None:
         """Add a data point to the current block."""
         try:
-            if self.current_block and self.current_block.block_type != 'dummy_data':
+            if self.current_block:
                 self.current_block.add_data_point(data_point)
-            elif self.current_block and self.current_block.block_type == 'dummy_data':
-                self.logger.debug("Ignoring incoming volumes during dummy_data block.")
         except Exception as e:
             self.error_handler.handle_error(e, "data point addition")
 

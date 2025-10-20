@@ -11,11 +11,19 @@ import logging
 
 from managers.bayesian_optimizer import get_bayesian_agent
 
-def select_random_task(task_space: Dict[str, Any]) -> str:
-    """Select a random task from the JSON task space (tasks list)."""
+# -------------------------------------------------------------
+# Burn-in random selection function
+# -------------------------------------------------------------
+
+def select_random_task(task_space: Dict[str, Any], exclude=None) -> str:
+    """Select a pseudo-random task not in exclude list from the task space."""
     if not task_space or 'tasks' not in task_space or not task_space['tasks']:
         raise ValueError("Task space is empty or missing 'tasks' key")
-    task = random.choice(task_space['tasks'])
+    exclude = exclude or []
+    available_tasks = [t for t in task_space['tasks'] if t.get('id', str(t)) not in exclude]
+    if not available_tasks:
+        raise ValueError("No unused tasks available for selection")
+    task = random.choice(available_tasks)
     return task.get('id', str(task))
 
 # -------------------------------------------------------------
@@ -63,8 +71,9 @@ def agent_bayesian(previous_metric: Optional[float],
 
 
 # -------------------------------------------------------------
-# This is used by TaskManager.select_task to choose the next task based on the agent type
+# used by TaskManager.select_task to choose the next task based on the agent type
 # -------------------------------------------------------------
+
 def choose_next_task(previous_metric: Optional[float], 
                      completed_task_name: str, 
                      completed_task_metric: float, 

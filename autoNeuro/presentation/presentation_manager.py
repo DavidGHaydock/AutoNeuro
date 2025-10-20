@@ -131,7 +131,7 @@ class PresentationPlanExecutor:
         Update the internal state to reflect the new event.
         """
         event = self.presentation_plan[idx]
-        self.state = event.get('status', 'unknown')
+        self.state = event.get('type', 'unknown')
         self.data = event
         # Optional: Could send a feedback message here for debugging or logging.
 
@@ -250,9 +250,9 @@ class AudioPlaybackManager:
             sd.play(data, samplerate)
             sd.wait()  # Block until playback is finished
 
-            self._send_feedback({'type': 'audio_played', 'duration': duration})
+            self._send_feedback({'status': 'audio_played', 'duration': duration})
         except Exception as e:
-            self._send_feedback({'type': 'audio_failed', 'error': str(e)})
+            self._send_feedback({'status': 'audio_failed', 'error': str(e)})
 
 
 

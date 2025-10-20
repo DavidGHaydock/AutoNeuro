@@ -14,7 +14,7 @@ class Config:
     base_dir: str = "."
     experiment_duration: float = 1200.0
     task_duration: float = 90.0
-    between_task_wait_s: float = 5.0
+    min_rest_s: float = 5.0 # minimum rest block duration between tasks
     
     # input port to receive volumes
     port_number: int = 18000

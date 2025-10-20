@@ -1,13 +1,12 @@
-
-
 import os
 import time
 import numpy as np
 import nibabel as nib
-from multiprocess import Process, Pipe
+from multiprocessing import Process, Pipe
 import gadgetron
 from multiprocessing.connection import wait
 from typing import Optional
+import logging
 
 from processing.processing import FMRIProcessor
 from utils.error_handling import ErrorHandler
@@ -21,10 +20,12 @@ class DataAcquisition:
         self.connection = None
         self.sender_process = None
         self.is_connected = False
+        self.control_pipe = None  # for block control
 
-    def establish_connection(self) -> Optional[np.ndarray]:
+    def establish_connection(self, control_pipe=None) -> Optional[np.ndarray]:
         """
         Establish connection with scanner via Gadgetron intermediary.
+        Accepts a control pipe for block control signalling (dummy/task/etc).
         """
         try:
             self.logger.info("Establishing scanner data connection...")
@@ -34,31 +35,39 @@ class DataAcquisition:
     
             # Store the parent end of the pipe
             self.scanner_pipe = scanner_pipe_parent
+            if control_pipe is not None:
+                self.control_pipe = control_pipe  # Save for use in child process
             
             # initialise the function that handles input data
             self.scanner_process = Process(
-                target=self._handle_data_stream_with_preprocessing,
-                args=(scanner_pipe_child,)
+                target=self._handle_data_stream_with_block_control,
+                args=(scanner_pipe_child, control_pipe)
             )
             # start the process
             self.scanner_process.start()
     
-            # Wait for the first  for user defined max wait time
+            # Wait for the first volume for user defined max wait time
             if wait([self.scanner_pipe], timeout=self.config.max_wait_time):
                 self.logger.info("Waiting for initial volume...")
                 
                 # when it is received
-                brain = self.scanner_pipe.recv()
+                msg = self.scanner_pipe.recv()
                 
-                # if received None, kill process
-                if brain is None:
-                    raise ConnectionError("Failed to receive initial preprocessed data from scanner.")
+                # Expect a dict: {type: "dummy_ack"} or {type: "processed", data: ...}
+                if msg is None:
+                    raise ConnectionError("Failed to receive initial data from scanner.")
                 
-                # if received, set flag on connection to true
-                self.is_connected = True
-                self.logger.info("Scanner connection established successfully.")
-                # return volume 
-                return brain
+                if isinstance(msg, dict) and msg.get("type") == "processed":
+                    self.is_connected = True
+                    self.logger.info("Scanner connection established successfully.")
+                    # return volume
+                    return msg["data"]
+                elif isinstance(msg, dict) and msg.get("type") == "dummy_ack":
+                    self.is_connected = True
+                    self.logger.info("Scanner connection established successfully (dummy ack).")
+                    return None  # First phase is dummy, so no volume
+                else:
+                    raise ConnectionError("Unrecognized message from scanner process.")
             else:
                 raise TimeoutError(f"Timeout waiting for initial data after {self.config.max_wait_time}s")
 
@@ -66,148 +75,184 @@ class DataAcquisition:
             self.error_handler.handle_error(e, "scanner connection establishment")
             return None
 
-    def _handle_data_stream_with_preprocessing(self, scanner_pipe):
+    def _handle_data_stream_with_block_control(self, scanner_pipe, control_pipe):
         """
-        Handles incoming data from the scanner pipe and preprocesses it.
-        Dispatches to offline or online processing depending on config.
+        Handles incoming data from the scanner pipe and block control messages.
+        Starts in 'dummy' mode, switches to 'task' mode when instructed.
         """
+        # Ensure logging goes to the terminal
+        logger = logging.getLogger("AcquisitionProcess")
+        logger.setLevel(logging.INFO)
+        if not logger.hasHandlers():
+            ch = logging.StreamHandler()
+            ch.setLevel(logging.INFO)
+            formatter = logging.Formatter('%(asctime)s %(processName)s %(levelname)s: %(message)s')
+            ch.setFormatter(formatter)
+            logger.addHandler(ch)
+        self.logger = logger
         try:
-            # initialise the preprocesspr
-            preprocessor = FMRIProcessor(logger=None)
+            preprocessor = None
             preproc_state = None
-            
-            # flag for initial volume handling
-            self.is_initialised = False
-            
-            # initialise for bandpassing
-            buffer = []
-            window_size = getattr(self.config, "bandpass_window_size", 0)
+            is_initialised = False
+            mode = "dummy"
+            scan_start_time = None
+            volume_idx = 0
     
-            # run in either online or offline mode based on user config
             if self.config.offline_mode:
-                self._process_offline_scanner_data(scanner_pipe, preprocessor, preproc_state, buffer, window_size)
+                volume_iter = self._offline_volume_generator()
             else:
-                self._process_online_scanner_data(scanner_pipe, preprocessor, preproc_state, buffer, window_size)
+                volume_iter = self._online_volume_generator()
     
-        except Exception as e:
-            self.error_handler.handle_error(e, "data stream + preprocessing")
-            scanner_pipe.send(None)
-
-
-    def _process_offline_scanner_data(self, scanner_pipe, preprocessor, preproc_state, buffer, window_size):
-        """
-        Loads .nii.gz volumes from offline test data and preprocesses them sequentially.
-        Simulates real-time TR intervals.
-        """
-        
-        # get the test data folder path
-        folder_path = os.path.join(self.config.base_dir, 'Data', 'testData')
-        # get all nifti files in test folder
-        nii_files = [f for f in os.listdir(folder_path) if f.endswith('.nii.gz')]
+            if self.logger:
+                self.logger.info("[Acquisition] Acquisition loop started in DUMMY mode.")
     
-        if not nii_files:
-            raise FileNotFoundError(f"No .nii.gz files found in {folder_path}. Add some!")
+            while True:
+                # --- 1️ Always check for control commands FIRST ---
+                got_command = False
+                if control_pipe is not None:
+                    while control_pipe.poll():
+                        ctrl_msg = control_pipe.recv()
+                        got_command = True
     
-        # for each volume in the test folder
-        for idx, nii_file in enumerate(nii_files):
-            # get the volume and load it
-            file_path = os.path.join(folder_path, nii_file)
-            img = nib.load(file_path)
-            raw_volume = img.get_fdata()
+                        if ctrl_msg == "dummy":
+                            mode = "dummy"
+                            if self.logger:
+                                self.logger.info("[Acquisition] Switched mode to DUMMY")
+                            try:
+                                control_pipe.send({"type": "mode", "value": "dummy"})
+                            except:
+                                pass
     
-            # if the first volume hasn't been initialised as native space
-            # and hasn't been preprocessed, do it
-            if not self.is_initialised:
-                processed, preproc_state = preprocessor.initialise(
-                    raw_volume,
-                    base_dir=self.config.base_dir,
-                    experiment_folder=getattr(self.config, "experiment_folder", None)
-                )
-                # set flag for initialisation to true for following volumes
-                self.is_initialised = True
-            
-            # if we've already initialised the first volume
-            else:
-                # preprocess the volume
-                processed = preprocessor.preprocess(raw_volume, preproc_state)
-            
-            # send the preprocessed volume over the pipe to the main process
-            scanner_pipe.send(processed)
-            # simulate TR delay
-            time.sleep(self.config.tr_in_seconds)  
-            
-        # signal end of data
-        scanner_pipe.send(None)
-
-    def _process_online_scanner_data(self, scanner_pipe, preprocessor, preproc_state, buffer, window_size):
-        """
-        Handles live data streaming from Gadgetron, reconstructs volumes slice-by-slice,
-        and preprocesses them in real-time.
-        """
-        
-        # get the dimensions of the expected in volume from the user config
-        dimensions = self.config.image_dimensions
+                        elif ctrl_msg == "start_task":
+                            mode = "task"
+                            if self.logger:
+                                self.logger.info("[Acquisition] Switched mode to TASK")
+                            preprocessor = FMRIProcessor(logger=None)
+                            is_initialised = False
+                            try:
+                                control_pipe.send({"type": "mode", "value": "task"})
+                            except:
+                                pass
     
-        
-        def process_gadgetron_data(gadgetron_link):
-            """
-            Receives, organises and preprocesses in-volumes from the scanner.
-            """
-            
-            # initialise storage with user defined number of dimensions
-            image3d = np.zeros(dimensions)
-            # current slice index
-            slice_idx = 0
-            
-            # for each received volume from the gadegtron
-            for item in gadgetron_link:
-                # append it the z-slice
-                image3d[:, :, slice_idx] = item.data.squeeze()
-                
-                # if the whole volume is received
-                if slice_idx == dimensions[2] - 1:
-                    # we have our full volume
-                    raw_volume = image3d
+                        elif ctrl_msg == "shutdown":
+                            if self.logger:
+                                self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
+                            return
+    
+                        else:
+                            if self.logger:
+                                self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
+    
+                # --- 2️ If no command and still dummy, yield briefly ---
+                if mode == "dummy" and not got_command and not control_pipe.poll():
+                    time.sleep(0.01)
+    
+                # --- 3️ Now try to get the next volume ---
+                try:
+                    raw_volume = next(volume_iter)
+                    volume_idx += 1
                     
-                    # if we haven't initialised the first volume
-                    if not self.is_initialised:
+                    if scan_start_time is None:
+                        scan_start_time = time.time()
                         
-                        # initialise native space and preprocess
+                    # Compute time since first dummy volume
+                    arrival_time = time.time() - scan_start_time
+                    
+                    if self.logger:
+                        self.logger.info(
+                            self.logger.info(f"[DAQ] 📡 Volume {volume_idx} ARRIVED at {arrival_time:.3f}s (mode={mode}) | shape={raw_volume.shape}")
+                        )
+                except StopIteration:
+                    if self.logger:
+                        self.logger.info("[Acquisition] No more volumes available. Ending acquisition.")
+                    scanner_pipe.send(None)
+                    break
+                
+                    
+                # --- 4️ Process based on mode ---
+                if mode == "dummy":
+                    scanner_pipe.send({"type": "dummy_ack"})
+                    continue
+    
+                elif mode == "task":
+                    if not is_initialised:
+                        t0 = time.time()
                         processed, preproc_state = preprocessor.initialise(
                             raw_volume,
                             base_dir=self.config.base_dir,
                             experiment_folder=getattr(self.config, "experiment_folder", None)
                         )
-                        # set initialisation flag to true for subsequent volumes
-                        self.is_initialised = True
-                    
-                    # if it has been initialised
+                        t1 = time.time()
+                        if self.logger:
+                            self.logger.info(f"[DAQ] ⏱️ Initial preprocessing took {t1 - t0:.3f}s")
+                        is_initialised = True
                     else:
-                        # preprocess the volume
+                        t0 = time.time()
                         processed = preprocessor.preprocess(raw_volume, preproc_state)
-                    
-                    # send the preprocessed volume across the pipe to the main process
-                    scanner_pipe.send(processed)
-                    
-                    # reset the storage and indexing for the next volumes to come in
+                        t1 = time.time()
+                        if self.logger:
+                            self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {volume_idx} took {t1 - t0:.3f}s")
+    
+                    scanner_pipe.send({"type": "processed", "data": processed})
+    
+                else:
+                    if self.logger:
+                        self.logger.warning(f"[Acquisition] Unknown mode '{mode}', skipping volume.")
+                    time.sleep(0.01)
+    
+        except Exception as e:
+            self.error_handler.handle_error(e, "data stream + block control")
+            try:
+                scanner_pipe.send(None)
+            except:
+                pass
+
+    def _offline_volume_generator(self):
+        """
+        Yields raw volumes from offline test data folder.
+        """
+        folder_path = os.path.join(self.config.base_dir, 'Data', 'testData')
+        nii_files = [f for f in os.listdir(folder_path) if f.endswith('.nii.gz')]
+        if not nii_files:
+            raise FileNotFoundError(f"No .nii.gz files found in {folder_path}. Add some!")
+        for nii_file in nii_files:
+            file_path = os.path.join(folder_path, nii_file)
+            img = nib.load(file_path)
+            raw_volume = img.get_fdata()
+            time.sleep(self.config.tr_in_seconds)  # Simulate TR
+            yield raw_volume
+
+    def _online_volume_generator(self):
+        """
+        Yields raw volumes from live scanner via Gadgetron.
+        """
+        dimensions = self.config.image_dimensions
+        queue = []
+
+        def process_gadgetron_data(gadgetron_link):
+            image3d = np.zeros(dimensions)
+            slice_idx = 0
+            for item in gadgetron_link:
+                image3d[:, :, slice_idx] = item.data.squeeze()
+                if slice_idx == dimensions[2] - 1:
+                    queue.append(np.copy(image3d))
                     image3d = np.zeros(dimensions)
                     slice_idx = 0
-                
-                # loop under we have the expected number of slices for the volume
                 else:
                     slice_idx += 1
-    
-        # Listen for incoming slices and process them as they arrive
-        gadgetron.external.listen(self.config.port_number, process_gadgetron_data)
-    
-        # If no input is received, signal the end of the stream
-        scanner_pipe.send(None)
 
+        # Listen in background thread/process
+        gadgetron.external.listen(self.config.port_number, process_gadgetron_data)
+
+        # Yield as queue fills
+        while True:
+            if queue:
+                yield queue.pop(0)
+            else:
+                time.sleep(0.01)  # Wait for next volume
 
     def cleanup(self) -> None:
         try:
-            
-            # terminate the process at the end of application run.
             if self.scanner_process and self.scanner_process.is_alive():
                 self.scanner_process.terminate()
                 self.scanner_process.join()

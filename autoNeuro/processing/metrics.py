@@ -73,7 +73,6 @@ class MetricsCalculator:
             
             # make sure we have the 2 parcels
             if data.shape[1] == 2:
-                import numpy as np
 
                 region_a = data[:, 0]
                 region_b = data[:, 1]
