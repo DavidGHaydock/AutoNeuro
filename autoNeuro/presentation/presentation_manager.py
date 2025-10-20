@@ -119,7 +119,7 @@ class PresentationPlanExecutor:
             self.executing = False
             self.state = 'idle'
             self.data = None
-            self._send_feedback({'type': 'completed'})
+            self._send_feedback({'status': 'completed'})
             return
     
         if not getattr(self, 'in_isi', False):
@@ -131,7 +131,7 @@ class PresentationPlanExecutor:
         Update the internal state to reflect the new event.
         """
         event = self.presentation_plan[idx]
-        self.state = event.get('type', 'unknown')
+        self.state = event.get('status', 'unknown')
         self.data = event
         # Optional: Could send a feedback message here for debugging or logging.
 

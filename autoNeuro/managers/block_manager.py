@@ -11,7 +11,7 @@ from typing import List, Optional, Dict, Any
 from core.data_structures import Block, DataPoint
 from presentation.task_loader import TaskLoader
 from utils.error_handling import ErrorHandler
-from multiprocessing import Pipe, Process
+
 
 class BlockManager:
     """
@@ -79,14 +79,20 @@ class BlockManager:
 
             # Handle dummy data 
             if block_type == 'dummy_data':
-                plan = [{'type': 'dummy_data', 'duration': getattr(self.config, 'n_dummy_seconds', 8), 'text': "Preparing experiment..."}]
+                
+                duration = getattr(self.config, 'n_dummy_seconds', 8)
+
+                plan = [{'type': 'dummy_data', 'duration': duration, 'text': "Preparing experiment..."}]
                 self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
 
             # Handle rest block
             elif block_type == 'rest':
-                plan = [{'type': 'rest', 'duration': getattr(self.config, 'between_task_wait_s', 5.0), 'instructions': "Rest Block. Please keep your eyes open and stay still."}]
+                
+                duration = getattr(self.config, 'between_task_wait_s', 5.0)
+                
+                plan = [{'type': 'rest', 'duration': duration, 'instructions': "Rest Block. Please keep your eyes open and stay still."}]
                 self._send_presentation_plan(plan)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
@@ -97,9 +103,12 @@ class BlockManager:
                 try:
                     metadata = self._get_task_file_path(task_name)
                     
+                    
                     if metadata:
                         self.current_block.metadata = metadata
-                        plan = self._build_plan_from_task_params(metadata)
+                        plan, block_duration = self._build_plan_from_task_params(metadata)
+                        
+                        duration = block_duration
                         
                         self._send_presentation_plan(plan)
 
@@ -109,7 +118,12 @@ class BlockManager:
                     else:
                         self.error_handler.log_warning(f"Could not find task parameters for {task_name}")
                 except Exception as e:
-                    self.error_handler.handle_error(e, "task presentation")
+                    self.error_handler.handle_error(e, "task presentation")\
+            
+            if duration is not None:
+                expected_TRs = int(np.ceil(duration / self.config.tr_in_seconds))
+                self.current_block.expected_volumes = expected_TRs
+                self.logger.info(f"Expecting ~{expected_TRs} volumes for this {block_type} block.")
 
             self.logger.info("=====================================")
 
@@ -156,12 +170,18 @@ class BlockManager:
         
         base_tasks_dir = os.path.join(self.config.base_dir, 'tasks')
         
+        total_duration = 0.0 # accumulate total task duration
+        
         if metadata.get("type") == "visual":
             for i, file_path in enumerate(stimulus_files):
                 
                 abs_path = os.path.join(base_tasks_dir, file_path)
                 with open(abs_path, 'rb') as f:
                     data = f.read()
+                    
+                stim_dur = stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0
+                isi_dur = isi_sequence[i] if i < len(isi_sequence) else 0.0
+                total_duration += stim_dur + isi_dur
                 
                 plan.append(
                     {'type': 'stimulus',
@@ -181,6 +201,10 @@ class BlockManager:
                 abs_path = os.path.join(base_tasks_dir, file_path)
                 with open(abs_path, 'rb') as f:
                     data = f.read()
+                    
+                stim_dur = stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0
+                isi_dur = isi_sequence[i] if i < len(isi_sequence) else 0.0
+                total_duration += stim_dur + isi_dur
                 
                 plan.append(
                     {'type': 'playing_audio',
@@ -202,45 +226,120 @@ class BlockManager:
         
         # Add 'done' marker
         plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
-        return plan
+        
+        return plan, total_duration
 
     # ============================================================
     # BLOCK STATUS CHECKING
     # ============================================================
 
     def check_block_status(self) -> bool:
-        """Check if block is completed (locally for dummy_data, via pipe for others)."""
+        """
+        Check if block is completed.
+        - For dummy_data and rest: based on duration AND expected volumes.
+        - For tasks: based on presentation completion AND expected volumes.
+        """
         try:
-            if self.current_block.block_type == "dummy_data":
-                elapsed = time.time() - self.block_start_time
+            if self.current_block is None:
+                self.logger.warning("No current block when checking status.")
+                return False
+    
+            block_type = self.current_block.block_type
+            elapsed = time.time() - self.block_start_time
+            received_vols = len(self.current_block.data_points)
+            expected_vols = getattr(self.current_block, "expected_volumes", None)
+    
+            # Helper to check if we have enough volumes
+            def have_enough_volumes():
+                if expected_vols is None:
+                    return True  # fallback if not set
+                return received_vols >= expected_vols
+            
+            # ---------------------------
+            # Dummy data block
+            # ---------------------------
+            if block_type == "dummy_data":
                 duration = getattr(self.config, 'n_dummy_seconds', 8)
                 if elapsed >= duration:
-                    self.logger.info("Dummy data block completed by timer.")
+                    if have_enough_volumes():
+                        self.logger.info(
+                            f"Dummy data block complete: received {received_vols}/{expected_vols} volumes."
+                        )
+                        return True
+                    else:
+                        self.logger.info(
+                            f"Dummy data timer elapsed but only {received_vols}/{expected_vols} volumes received. Waiting..."
+                        )
+                return False
+    
+            # ---------------------------
+            # Rest block
+            # ---------------------------
+            if block_type == "rest":
+                duration = getattr(self.config, 'between_task_wait_s', 5)
+                if elapsed >= duration:
+                    if have_enough_volumes():
+                        self.logger.info(
+                            f"Rest block complete: received {received_vols}/{expected_vols} volumes."
+                        )
+                        return True
+                    else:
+                        self.logger.info(
+                            f"Rest block timer elapsed but only {received_vols}/{expected_vols} volumes received. Waiting..."
+                        )
+    
+                # optional overrun safeguard
+                if elapsed >= duration + 2 * self.config.tr_in_seconds:  # 👈 NEW safety net
+                    self.logger.warning(
+                        f"Rest block overran by >2 TRs. Proceeding with {received_vols}/{expected_vols} volumes."
+                    )
                     return True
                 return False
-            # All other blocks: check pipe
+    
+            # ---------------------------
+            # Task blocks
+            # ---------------------------
+            presentation_done = False
+    
+            # Listen to presentation status
             if self._presentation_manager_status_pipe and self._presentation_manager_status_pipe.poll():
                 status = self._presentation_manager_status_pipe.recv()
                 stat = status.get('status')
+    
                 if stat == 'completed':
                     self.logger.info("PresentationManager reported completed presentation.")
-                    return True
+                    presentation_done = True
                 elif stat == 'failed':
                     self.logger.error("PresentationManager reported failed presentation.")
-                    return True
+                    presentation_done = True
                 elif stat == 'quit_requested':
                     self.logger.info("Quit requested during presentation.")
-                    return True
+                    presentation_done = True
                 elif stat == 'spacebar_pressed':
                     self.logger.info("Button pressed during presentation.")
                 elif stat == 'running':
                     pass
                 else:
                     self.logger.warning(f"Unknown presentation status: {stat}")
+    
+            # Task block ends only when both conditions are met
+            if presentation_done:
+                if have_enough_volumes():
+                    self.logger.info(
+                        f"Task block complete: received {received_vols}/{expected_vols} volumes."
+                    )
+                    return True
+                else:
+                    self.logger.info(
+                        f"Presentation finished but only {received_vols}/{expected_vols} volumes received. Waiting..."
+                    )
+    
             return False
+    
         except Exception as e:
             self.error_handler.handle_error(e, "block status check")
             return False
+
         
     # ============================================================
     # DATA & METRICS

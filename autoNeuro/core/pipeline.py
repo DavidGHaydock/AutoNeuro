@@ -70,7 +70,7 @@ class Pipeline:
         self.quit_requested = False
 
         # -----------------------------------------------------
-        # Display initialisation (NEW: uses PresentationManager)
+        # Display initialisation (uses PresentationManager)
         # -----------------------------------------------------
         display = pyglet.canvas.get_display()
         screens = display.get_screens()
@@ -121,13 +121,6 @@ class Pipeline:
         # -----------------------------------------------------
         # Data acquisition and preprocessing
         # -----------------------------------------------------
-        self.preprocessor = FMRIProcessor(logger=self.data_logger)
-        self.preproc_state = None
-
-        if self.preprocessor:
-            self.preprocessor.logger = self.data_logger
-            if hasattr(self.preprocessor, 'error_handler') and self.preprocessor.error_handler:
-                self.preprocessor.error_handler.logger = self.data_logger
 
         self.acquisition = DataAcquisition(
             self.config, logger=self.data_logger, experiment_manager=experiment_manager
@@ -142,36 +135,39 @@ class Pipeline:
         try:
             self.logger.info("\n=== Pipeline Initialization ===")
             start_time = time.time()
-
+    
             self._log_experiment_configuration()
             self._validate_task_space()
-
+    
             brain_connection = self._establish_brain_connection()
             if brain_connection is None:
                 return None
-
-            # get the first volume and do registrations etc for incoming vols
-            reference_data = self._initialize_preprocessing(brain_connection)
-            if reference_data is None:
+    
+            # wait for first preprocessed volume:
+            self.logger.info("Waiting for first preprocessed volume from acquisition process...")
+            first_volume = self.get_next_data_point()
+            if first_volume is None:
+                self.logger.error("Did not receive initial volume from acquisition process.")
                 return None
-
+    
             self._initialize_timing_system()
-
+    
             if not self._start_display_system():
                 return None
-
-            initial_point = self._create_initial_data_point(reference_data)
+    
+            initial_point = self._create_initial_data_point(first_volume.data)  # 👈 NEW
             self._start_experiment_tracking()
-
+    
             self.init_time = time.time() - start_time
             self.logger.info(f"Pipeline initialized successfully in {self.init_time:.2f}s")
             self.logger.info("===========================\n")
-
+    
             return initial_point
-
+    
         except Exception as e:
             self.error_handler.log_critical(e, "pipeline initialization")
             return None
+
 
     def _log_experiment_configuration(self):
         if self.experiment_manager:
@@ -196,24 +192,10 @@ class Pipeline:
         if brain is None:
             self.error_handler.log_critical(ValueError("Failed to establish brain data connection"), "initialization")
             return None
-        self.conn1 = self.acquisition.connection
+        self.conn1 = self.acquisition.scanner_pipe
         self.logger.info("Brain data connection established successfully")
         return brain
 
-    def _initialize_preprocessing(self, brain_connection):
-        self.logger.info("Initializing data preprocessing...")
-
-        try:
-            initial_volume, self.preproc_state = self.preprocessor.initialise(
-                brain_connection,
-                base_dir=self.base_dir,
-                experiment_folder=self.experiment_manager.experiment_folder
-            )
-            return initial_volume
-
-        except Exception as e:
-            self.error_handler.log_critical(e, "preprocessing initialization")
-            return None
 
     def _initialize_timing_system(self):
         self.logger.info("Initializing timing system...")
@@ -248,34 +230,35 @@ class Pipeline:
         """Main experiment loop: acquire data, manage blocks, and control flow."""
         while time.time() < self.timing_manager.start_time + self.config.experiment_duration:
             try:
-                # 1. Check for quit signals
                 if self.quit_requested or self._check_quit_signal():
                     break
-
-                # 2. Acquire next *preprocessed* data point
+    
                 data_point = self.get_next_data_point()
                 if data_point is None:
                     continue
-
+    
                 processing_start = time.time()
-
+    
                 # 3. Handle dummy data if we're still in that period
                 if self.timing_manager.in_dummy_data_period():
                     self.handle_dummy_data(data_point)
-                    continue
+                else:
+                    # Normal experiment phase → add the data point to current block
+                    self.block_manager.add_data_point(data_point)
+                
+                # 4. Check if the current block is complete
+                if self.block_manager.check_block_status():
+                    self.complete_block()
 
-                # 4. Process current block (task or rest)
-                self.process_current_block(data_point)
-
-                # 5. Timing + periodic health checks
+    
                 self.timing_manager.update_timing_stats(time.time() - processing_start)
                 self._periodic_health_check()
-
+    
             except Exception as e:
                 self._handle_loop_error(e, data_point)
-
-        # Experiment finished → save results
+    
         self._save_experiment_results()
+
 
     # ---------------------------------------------------------
     # MAIN SUPPORT METHODS
@@ -338,20 +321,17 @@ class Pipeline:
     # =========================================================
 
     def get_next_data_point(self) -> Optional[DataPoint]:
-        """Receive the next data sample from the scanner and preprocess it."""
-
+        """
+        Receives the next *preprocessed* fMRI volume from the acquisition process.
+        Preprocessing, registration, and bandpass filtering are all handled before 
+        the data arrives here.
+        """
         try:
-            if wait([self.conn1], timeout=1.0):
-                data_received = self.conn1.recv()
-                if data_received is None:
+            if wait([self.conn1], timeout=self.config.max_wait_time):
+                preprocessed = self.conn1.recv()
+                if preprocessed is None:
                     return None
-
-                processed = self.preprocessor.preprocess(
-                    data_received,
-                    self.preproc_state
-                    )
-
-                return DataPoint(timestamp=time.time(), data=processed, modality=self.config.modality)
+                return DataPoint(timestamp=time.time(), data=preprocessed, modality=self.config.modality)
             return None
         except Exception as e:
             self.error_handler.handle_error(e, "data point acquisition")
@@ -382,31 +362,7 @@ class Pipeline:
         except Exception as e:
             self.error_handler.handle_error(e, "dummy data period handling")
 
-    def process_current_block(self, data_point: DataPoint) -> None:
-        """
-        Main block-processing routine. Called on every data point.
-        Responsible for:
-          1. Transitioning from burn-in to first task.
-          2. Adding data points to the current block.
-          3. Checking block completion and triggering transitions.
-        """
-        try:
-            current_block = self.block_manager.current_block
-
-            # 1. Transition out of burn-in if needed
-            if current_block and current_block.block_type == 'burn-in':
-                self._start_first_task_block()
-
-            # 2️. Add the incoming data point to the block
-            if data_point is not None:
-                self.block_manager.add_data_point(data_point)
-
-            # 3️. Wait until the block is finished
-            if self.block_manager.check_block_status():
-                self.complete_block()
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "block processing")
+   
 
     def complete_block(self) -> None:
         """
@@ -499,18 +455,6 @@ class Pipeline:
         self.data_logger.debug(f"Computed metric: {metric_value}")
         return metric_value
 
-    def _preprocess_eeg_block(self, block_data: np.ndarray, preproc) -> np.ndarray:
-        """Apply EEG-specific block-level preprocessing."""
-        try:
-            self.logger.info(f"Preprocessing EEG block data: {block_data.shape}")
-            processed = preproc.preprocess(block_data, self.config)
-            self.logger.info(f"EEG preprocessing complete: {processed.shape}")
-            return processed
-        except Exception as e:
-            self.error_handler.handle_error(e, "EEG block-level preprocessing")
-            self.logger.warning("Falling back to raw EEG data due to preprocessing error.")
-            return block_data
-
     def _transition_after_task_block(self, metric_value: float) -> None:
         """Handle transition from TASK → REST."""
         completed_block = self.block_manager.current_block
@@ -533,18 +477,16 @@ class Pipeline:
 
         # Save metric for future decisions and start a rest block
         self.metric_from_prior_task = metric_value
-        self.block_manager.start_new_block('rest', None)
+        
+        rest_vols = int(self.config.between_task_wait_s / self.config.tr_in_seconds)
+        self.block_manager.start_new_block('rest', None, expected_volumes=rest_vols)
 
     def _transition_after_rest_block(self) -> None:
         """Handle transition from REST → TASK."""
         self.logger.info("Rest block finished.")
-
-        # Use pre-selected task if available, otherwise pick a random one
         task_to_start = self.next_task_name_chosen_by_agent or self.task_manager.select_task(in_burning_phase=True)
-        if self.next_task_name_chosen_by_agent is None:
-            self.agent_logger.warning("No task pre-selected by agent. Selecting random task.")
-
-        self.block_manager.start_new_block('task', task_to_start)
+        expected_vols = int(self.config.task_duration / self.config.tr_in_seconds)
+        self.block_manager.start_new_block('task', task_to_start, expected_volumes=expected_vols)
         self.next_task_name_chosen_by_agent = None
 
     def _recover_from_unexpected_block(self) -> None:

@@ -65,6 +65,7 @@ class Config:
     tr_in_seconds: Optional[float] = 1.0
     n_dummy_seconds: Optional[int] = 8
     image_dimensions = (64, 64, 32)
+    bandpass_window_size: Optional[int] = 5
     
     # how long the acquisiton pipe will wait for the initial volume before it times out
     max_wait_time: float = 300.0

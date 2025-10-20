@@ -4,7 +4,7 @@ save_data_on_exit = True
 save_history = True
 save_non_project_files = False
 project_type = 'empty-project-type'
-recent_files = ['run_experiment.py', 'autoNeuro/presentation/presentation_manager.py', 'autoNeuro/processing/processing.py', 'autoNeuro/managers/block_manager.py', 'autoNeuro/core/config.py', 'autoNeuro/core/pipeline.py']
+recent_files = ['run_experiment.py', 'autoNeuro/processing/processing.py', 'autoNeuro/core/pipeline.py', 'autoNeuro/core/config.py', 'autoNeuro/presentation/presentation_manager.py', 'autoNeuro/managers/block_manager.py', 'tasks/generated/0back_auditory_neutral_variant_1/metadata.json', 'autoNeuro/processing/acquisition.py']
 
 [main]
 version = 0.2.0
