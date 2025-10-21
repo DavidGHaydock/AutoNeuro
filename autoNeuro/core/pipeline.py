@@ -121,7 +121,7 @@ class Pipeline:
             received_dummies = 0
             dummy_done = False
             burn_in_count = 0
-            burn_in_max = getattr(self.config, "burn_in_max", 5)
+            n_burn_in_tasks = getattr(self.config, "n_burn_in_tasks", 5)
     
             while received_dummies < expected_dummies:
                 self.logger.info("Sending 'dummy' signal to acquisition process...")
@@ -142,54 +142,87 @@ class Pipeline:
                     self.complete_block()
                     dummy_done = True
             
+            # ===  MAIN BLOCK LOOP ===
             total_task_blocks = getattr(self.config, "total_task_blocks", None)
             task_blocks_completed = 0
-    
-            # === 2. MAIN BLOCK LOOP ===
+            
+            burn_in_results = []  # store all burn-in observations for later Bayesian init
+            burn_in_fed = False   # track if we've fed them into the optimizer yet
+            
             while total_task_blocks is None or task_blocks_completed < total_task_blocks:
-
+            
                 if self.quit_requested or self._check_quit_signal():
                     break
-    
+            
                 # Get history of completed (non-dummy) blocks
                 block_history = self.block_manager.get_block_history()
                 non_dummy_blocks = [
                     b for b in block_history
                     if b['block_type'] != 'dummy_data' and b['metric'] is not None
                 ]
-    
-                # Task selection logic (burn-in vs agent-driven)
-                if dummy_done and burn_in_count < burn_in_max:
+            
+                # ===  BURN-IN PHASE ===
+                
+                # for each of our burn-in blocks
+                if dummy_done and burn_in_count < n_burn_in_tasks:
+                    
                     sampled_ids = [b['task_name'] for b in block_history if b['block_type'] == 'task']
+                    
+                    # select the task with our burn-in preferences
                     self.next_task = self.task_manager.select_task(
                         in_burning_phase=True,
                         exclude=sampled_ids
                     )
                     burn_in_count += 1
+                    self.logger.info(f"🔥 Burn-in task block {burn_in_count}/{n_burn_in_tasks}")
+            
+                # burn-in to agent control transition
                 else:
+                    # Before first Bayesian decision, feed all burn-in results into the model
+                    if not burn_in_fed:
+                        
+                        from managers.agent import feed_initial_burn_in_results
+                        
+                        # collate burn-in results
+                        burn_in_results = [
+                            {"task_name": b['task_name'], "metric": b['metric']}
+                            for b in block_history
+                            if b['block_type'] == 'task' and b['metric'] is not None
+                        ]
+                        
+                        # fee burn in results to the agent
+                        if burn_in_results:
+                            self.logger.info(f"📊 Feeding {len(burn_in_results)} burn-in results into Bayesian optimizer...")
+                            feed_initial_burn_in_results(self.config, self.agent_logger, burn_in_results)
+                            burn_in_fed = True
+                        else:
+                            self.logger.warning("⚠️ No valid burn-in results found to feed into Bayesian optimizer.")
+                    
+                    # have the agent model select the first task
                     previous_metric = non_dummy_blocks[-1]['metric'] if non_dummy_blocks else None
                     completed_task_name = non_dummy_blocks[-1]['task_name'] if non_dummy_blocks else None
                     completed_task_metric = non_dummy_blocks[-1]['metric'] if non_dummy_blocks else None
+                    
                     self.next_task = self.task_manager.select_task(
                         in_burning_phase=False,
                         previous_metric=previous_metric,
                         completed_task_name=completed_task_name,
                         completed_task_metric=completed_task_metric
                     )
-    
-                # === TASK BLOCK ===
+            
+                # ===  AGENT CONTROL PHASE ===
                 self.logger.info("Sending 'start_task' signal to acquisition process...")
                 self.control_parent.send("start_task")
-    
-                # tart presentation plan *immediately* after mode switch signal
+            
+                # start presentation plan *immediately* after mode switch signal
                 self.block_manager.start_new_block('task', self.next_task)
                 self.next_task = None
-    
+            
                 # Wait for first processed volume to confirm mode switch
                 self.logger.info("Waiting for first processed volume (mode-switch confirmation)...")
                 first_processed = None
                 flush_deadline = time.time() + max(2 * self.config.tr_in_seconds, 3.0)
-    
+            
                 while time.time() < flush_deadline:
                     msg = self.conn1.recv()
                     if not isinstance(msg, dict):
@@ -198,17 +231,17 @@ class Pipeline:
                     mtype = msg.get("type")
                     if mtype == "processed":
                         first_processed = msg["data"]
-                        self.logger.info("Received first processed volume. Task mode confirmed.")
+                        self.logger.info("✅ Received first processed volume. Task mode confirmed.")
                         break
                     elif mtype == "dummy_ack":
                         self.logger.info("Drained leftover dummy_ack after mode switch.")
                         continue
                     else:
                         self.logger.warning(f"Unexpected message while waiting for processed: {msg}")
-    
+            
                 if first_processed is None:
-                    self.logger.warning("Did not receive a processed volume during handoff window; continuing anyway.")
-    
+                    self.logger.warning("⚠️ Did not receive a processed volume during handoff window; continuing anyway.")
+            
                 # Main task acquisition loop
                 expected_vols = getattr(self.block_manager.current_block, "expected_volumes", 8)
                 received_vols = 0
@@ -217,7 +250,7 @@ class Pipeline:
                     self.block_manager.add_data_point(dp)
                     received_vols = 1
                     self.logger.info(f"Received processed volume: {received_vols}/{expected_vols}")
-    
+            
                 while received_vols < expected_vols:
                     msg = self.conn1.recv()
                     if isinstance(msg, dict) and msg.get("type") == "processed":
@@ -229,25 +262,25 @@ class Pipeline:
                     else:
                         self.logger.error(f"Unexpected acquisition response during task block: {msg}")
                         break
-    
+            
                 if self.block_manager.check_block_status():
                     self.complete_block()
-                
+            
                 if self.block_manager.current_block and self.block_manager.current_block.block_type == "task":
                     task_blocks_completed += 1
                     self.logger.info(f"✅ Completed task block {task_blocks_completed}/{total_task_blocks}")
-                
+            
                 if total_task_blocks is not None and task_blocks_completed >= total_task_blocks:
-                    self.logger.info(f"Reached total task block limit ({total_task_blocks}). Ending experiment.")
+                    self.logger.info(f"🏁 Reached total task block limit ({total_task_blocks}). Ending experiment.")
                     break
-    
+            
                 # === REST BLOCK ===
                 self.block_manager.start_new_block('rest', None)
                 self.next_task = None
-
+            
                 expected_rest_vols = getattr(self.block_manager.current_block, "expected_volumes", 5)
                 received_rest_vols = 0
-    
+            
                 while received_rest_vols < expected_rest_vols:
                     msg = self.conn1.recv()
                     if isinstance(msg, dict) and msg.get("type") == "processed":
@@ -259,10 +292,10 @@ class Pipeline:
                     else:
                         self.logger.error(f"Unexpected acquisition response during rest block: {msg}")
                         break
-    
+            
                 if self.block_manager.check_block_status():
                     self.complete_block()
-    
+
                 self._periodic_health_check()
     
             self._save_experiment_results()

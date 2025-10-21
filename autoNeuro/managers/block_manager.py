@@ -162,76 +162,79 @@ class BlockManager:
 
 
     def _build_plan_from_task_params(self, metadata: dict) -> list:
-        
-
         plan = []
-        
+    
+        # NEW: Add instructions screen if description is present
+        description = metadata.get("description")
+        if description:
+            plan.append({
+                "type": "instructions",
+                "text": description,
+                "duration": getattr(self.config, "instructions_duration")
+            })
+    
         task_params = metadata.get('task_params', {})
-        
         stim_dur_sequence = task_params["stim_dur_sequence"]
         isi_sequence = task_params["isi_sequence"]
-        
+    
         stimulus_files = metadata.get('stimulus_files', [])
         sequence = metadata.get('sequence', [])
-        
+    
         base_tasks_dir = os.path.join(self.config.base_dir, 'tasks')
-        
-        total_duration = 0.0 # accumulate total task duration
-        
+        task_duration = 0.0
+    
         if metadata.get("type") == "visual":
             for i, file_path in enumerate(stimulus_files):
-                
                 abs_path = os.path.join(base_tasks_dir, file_path)
                 with open(abs_path, 'rb') as f:
                     data = f.read()
-                    
+    
                 stim_dur = stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0
                 isi_dur = isi_sequence[i] if i < len(isi_sequence) else 0.0
-                total_duration += stim_dur + isi_dur
-                
-                plan.append(
-                    {'type': 'stimulus',
-                     'stimulus_data': data,
-                     'stimulus_item': sequence[i] if i < len(sequence) else None,
-                     'index': i, 
-                     'total': len(stimulus_files),
-                     'stim_duration': stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0,
-                     'isi_duration': isi_sequence[i] if i < len(isi_sequence) else 0.0
-                     }
-                )
-        
+                task_duration += stim_dur + isi_dur
+    
+                plan.append({
+                    'type': 'stimulus',
+                    'stimulus_data': data,
+                    'stimulus_item': sequence[i] if i < len(sequence) else None,
+                    'index': i,
+                    'total': len(stimulus_files),
+                    'stim_duration': stim_dur,
+                    'isi_duration': isi_dur
+                })
+    
         elif metadata.get("type") == "auditory":
-
             for i, file_path in enumerate(stimulus_files):
-                
                 abs_path = os.path.join(base_tasks_dir, file_path)
                 with open(abs_path, 'rb') as f:
                     data = f.read()
-                    
+    
                 stim_dur = stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0
                 isi_dur = isi_sequence[i] if i < len(isi_sequence) else 0.0
-                total_duration += stim_dur + isi_dur
-                
-                plan.append(
-                    {'type': 'playing_audio',
+                task_duration += stim_dur + isi_dur
+    
+                plan.append({
+                    'type': 'playing_audio',
                     'stimulus_data': data,
                     'word': sequence[i] if i < len(sequence) else None,
                     'index': i,
                     'total': len(stimulus_files),
-                    'stim_duration': stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0,
-                    'isi_duration': isi_sequence[i] if i < len(isi_sequence) else 0.0
-                    }
-                )
-            
+                    'stim_duration': stim_dur,
+                    'isi_duration': isi_dur
+                })
+    
         if len(stimulus_files) != len(stim_dur_sequence):
-            self.logger.warning(f"Number of stimulus files ({len(stimulus_files)}) does not match number of stim durations ({len(stim_dur_sequence)}).")
-        
+            self.logger.warning(
+                f"Number of stimulus files ({len(stimulus_files)}) does not match number of stim durations ({len(stim_dur_sequence)})."
+            )
         else:
-            # fallback to rest or generic plan
             plan.append({'type': 'rest', 'duration': 30.0, 'instructions': 'Please rest.'})
-        
-        # Add 'done' marker
+    
+        # Done marker
         plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
+        
+        # make sure duration includes the instructions too
+        total_duration = task_duration + getattr(self.config, "instructions_duration")
         
         return plan, total_duration
 
@@ -250,7 +253,6 @@ class BlockManager:
                 self.logger.warning("No current block when checking status.")
                 return False
     
-            block_type = self.current_block.block_type
             elapsed = time.time() - self.block_start_time
             received_vols = len(self.current_block.data_points)
             expected_vols = getattr(self.current_block, "expected_volumes", None)

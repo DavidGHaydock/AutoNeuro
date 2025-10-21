@@ -5,6 +5,7 @@
 
 from dataclasses import dataclass, field
 from typing import Optional, Any, Dict
+import json
 
 @dataclass
 class Config:
@@ -14,6 +15,7 @@ class Config:
     base_dir: str = "."
     min_rest_s: float = 5.0 # minimum rest block duration between tasks
     total_task_blocks: int = 50 # how many blocks of task to run total
+    instructions_duration: float = 8.0 # how long in seconds participant gets to read the task at the start of a block
     
     # input port to receive volumes
     port_number: int = 18000
@@ -35,11 +37,21 @@ class Config:
         "gp_n_restarts": 50,
         "min_samples_for_gp": 5
     })
-
+    
     # Task space
     task_space_directory: str = "tasks/generated"
     task_space_file: str = "tasks/task_space.json"
-
+    
+    initial_samples_path: Optional[dict] = None#"tasks/example_initial_sampling.json" # or None for pseudo-random - set this to a path to a json file if you want to give a list of specific places to sample before training the model for task selection
+    
+    # this will grab the number of burn in tasks you have in your set of samples if you define it
+    if not initial_samples_path == None:
+        with open(initial_samples_path, "r") as f:
+            samples = json.load(f)
+            n_burn_in_tasks = len(samples)
+    else:
+        n_burn_in_tasks: int = 5 # set the number of pseudo-randomly selected tasks here if you don't want to supply your own initial samples of the space
+    
     # Timing & tolerances
     timing_tolerance: float = 0.1
 
@@ -51,10 +63,6 @@ class Config:
     tr_in_seconds: Optional[float] = 1.0
     n_dummy_seconds: Optional[int] = 8
     image_dimensions = (64, 64, 32)
-    bandpass_window_size: Optional[int] = 5 # if you set this to 0 bandpass is skipped
-    bandpass_low: Optional[float] = 0.01 # in Hz
-    bandpass_high: Optional[float] = 0.1 
-    
     
     # how long the acquisiton pipe will wait for the initial volume before it times out
     max_wait_time: float = 300.0

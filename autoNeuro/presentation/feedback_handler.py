@@ -6,7 +6,7 @@ without complex validation or correctness checking.
 """
 
 import time
-from typing import List, Dict, Any
+from typing import Dict, Any
 
 
 class SimpleFeedbackHandler:

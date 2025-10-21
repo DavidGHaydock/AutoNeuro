@@ -25,6 +25,8 @@ import pyglet
 from pyglet.window import key
 from io import BytesIO
 import logging
+import sys
+import os
 
 # --- Audio ---
 import io
@@ -44,8 +46,10 @@ class PresentationPlanExecutor:
 
     Each plan is a list of events (dicts) like:
     {
-        "type": "stimulus",
-        "duration": 1.5,
+        "type": "stimulus" | "playing_audio" | "instructions" | "rest" | "done" | ...,
+        "stim_duration": float (for stimulus/audio),
+        "isi_duration": float,
+        "duration": float (for generic timed events like 'instructions'/'rest'),
         "stimulus_data": <bytes>  # optional
     }
     """
@@ -58,8 +62,12 @@ class PresentationPlanExecutor:
         self.state = 'idle'
         self.data = None
         self._send_feedback = send_feedback
-        self._audio_playing = False
+        self._audio_playing = False            # guard so audio doesn't retrigger
+        self._audio_event_index: Optional[int] = None
         self.logger = logger
+        self.in_isi = False
+        self.phase_start_time = None
+        self._last_stimulus_logged = None
 
     def start_plan(self, plan: List[dict]):
         """
@@ -69,33 +77,78 @@ class PresentationPlanExecutor:
         self.current_index = 0
         self.plan_start_time = time.time()
         self.executing = True
+        self.in_isi = False
+        self.phase_start_time = self.plan_start_time
+        self._audio_playing = False
+        self._audio_event_index = None
+        self._last_stimulus_logged = None
         self._goto_event(0)
 
     def step(self):
-        
         if not self.executing or not self.presentation_plan:
             return
-    
+
         now = time.time()
         current_event = self.presentation_plan[self.current_index]
-    
-        # This attribute tracks whether we're in an ISI phase
-        if not hasattr(self, 'in_isi'):
-            self.in_isi = False
-            self.phase_start_time = self.plan_start_time
-    
+
+        # Ensure phase timer exists
+        if self.phase_start_time is None:
+            self.phase_start_time = now
+
+        # Special-case: INSTRUCTIONS (timed, no ISI, no button logic)
+        if current_event.get('type') == 'instructions':
+            elapsed = now - self.phase_start_time
+            duration = current_event.get('duration', None)
+            # Default to 5s if duration omitted, to avoid hanging forever
+            if duration is None:
+                duration = 5.0
+            if elapsed >= duration:
+                self.current_index += 1
+                self.in_isi = False
+                self.phase_start_time = now
+                if self.current_index < len(self.presentation_plan):
+                    self._goto_event(self.current_index)
+                else:
+                    self._finish_plan()
+            return
+
+        # Generic REST (if included in plan) uses 'duration'
+        if current_event.get('type') == 'rest':
+            elapsed = now - self.phase_start_time
+            duration = current_event.get('duration', 0.0)
+            if elapsed >= duration:
+                self.current_index += 1
+                self.in_isi = False
+                self.phase_start_time = now
+                if self.current_index < len(self.presentation_plan):
+                    self._goto_event(self.current_index)
+                else:
+                    self._finish_plan()
+            return
+
+        # DONE marker: advance immediately
+        if current_event.get('type') == 'done':
+            # Allow a short dwell if a duration is provided, else finish now
+            dwell = current_event.get('duration', 0.0)
+            if now - self.phase_start_time >= dwell:
+                self._finish_plan()
+            return
+
+        # Standard stimulus / audio event flow with optional ISI
         if not self.in_isi:
-            # Present stimulus
             elapsed = now - self.phase_start_time
             stim_duration = current_event.get('stim_duration')
-            if elapsed == 0 or not hasattr(self, '_last_stimulus_logged') or self._last_stimulus_logged != self.current_index:
-                # Log stimulus info at the start of this stimulus
-                stim_idx = current_event.get('index', self.current_index)
-                total = current_event.get('total', len(self.presentation_plan))
-                
-                self.logger.info(f"Presenting stimulus {stim_idx+1}/{total} | stim_duration: {stim_duration}")
-                
-                self._last_stimulus_logged = self.current_index
+
+            # Log only for real stimulus-like events
+            if current_event.get('type') in ('stimulus', 'playing_audio'):
+                if (self._last_stimulus_logged != self.current_index):
+                    stim_idx = current_event.get('index', self.current_index)
+                    total = current_event.get('total', len(self.presentation_plan))
+                    self.logger.info(
+                        f"Presenting stimulus {stim_idx+1}/{total} | stim_duration: {stim_duration}"
+                    )
+                    self._last_stimulus_logged = self.current_index
+
             if stim_duration is not None and elapsed >= stim_duration:
                 isi_duration = current_event.get('isi_duration', 0.0)
                 if isi_duration > 0:
@@ -106,6 +159,10 @@ class PresentationPlanExecutor:
                     self.current_index += 1
                     self.in_isi = False
                     self.phase_start_time = now
+                    if self.current_index < len(self.presentation_plan):
+                        self._goto_event(self.current_index)
+                    else:
+                        self._finish_plan()
         else:
             # In ISI phase
             elapsed = now - self.phase_start_time
@@ -113,18 +170,16 @@ class PresentationPlanExecutor:
                 self.current_index += 1
                 self.in_isi = False
                 self.phase_start_time = now
-    
-        # Handle end of plan
-        if self.current_index >= len(self.presentation_plan):
-            self.executing = False
-            self.state = 'idle'
-            self.data = None
-            self._send_feedback({'status': 'completed'})
-            return
-    
-        if not getattr(self, 'in_isi', False):
-            self._goto_event(self.current_index)
+                if self.current_index < len(self.presentation_plan):
+                    self._goto_event(self.current_index)
+                else:
+                    self._finish_plan()
 
+    def _finish_plan(self):
+        self.executing = False
+        self.state = 'idle'
+        self.data = None
+        self._send_feedback({'status': 'completed'})
 
     def _goto_event(self, idx: int):
         """
@@ -133,7 +188,10 @@ class PresentationPlanExecutor:
         event = self.presentation_plan[idx]
         self.state = event.get('type', 'unknown')
         self.data = event
-        # Optional: Could send a feedback message here for debugging or logging.
+        self.phase_start_time = time.time()
+        # Reset audio trigger guard when moving to a new event
+        self._audio_playing = False
+        self._audio_event_index = None
 
     def get_current(self):
         """
@@ -242,6 +300,7 @@ class AudioPlaybackManager:
     def play_audio(self, audio_bytes: bytes, duration: float):
         """
         Play audio from raw bytes. Sends feedback on success or failure.
+        NOTE: This is a blocking call due to sd.wait().
         """
         try:
             audio_stream = io.BytesIO(audio_bytes)
@@ -274,10 +333,10 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
         window_size: (width, height) tuple for display
         config: Configuration object with screen_number and keypress_code attributes
     """
-    
+
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger("PresentationManager")
-    
+
     try:
         # --- Create window on the selected screen ---
         screens = pyglet.canvas.get_display().get_screens()
@@ -346,7 +405,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
                 command = cmd_conn.recv()
                 if command.get('command') == 'shutdown':
                     pyglet.app.exit()
-                    
+
                 elif command.get('command') == 'execute_presentation_plan':
                     executor.start_plan(command.get('data', []))
                     status_conn.send({'status': 'running'})
@@ -358,13 +417,19 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
             """
             executor.step()
 
-            # If current event is auditory, trigger audio playback
+            # If current event is auditory, trigger audio playback ONCE per event
             state, data = executor.get_current()
             if state == 'playing_audio' and data and data.get('stimulus_data'):
-                audio_manager.play_audio(
-                    data.get('stimulus_data'),
-                    data.get('stim_duration')
-                )
+                # Trigger only once per event index
+                if not executor._audio_playing or executor._audio_event_index != executor.current_index:
+                    executor._audio_playing = True
+                    executor._audio_event_index = executor.current_index
+                    # Blocking call; after it returns, clear the flag
+                    audio_manager.play_audio(
+                        data.get('stimulus_data'),
+                        data.get('stim_duration')
+                    )
+                    executor._audio_playing = False
 
             # Send any feedback messages accumulated during this step
             while feedback_buffer:
