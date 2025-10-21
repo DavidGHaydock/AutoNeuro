@@ -8,6 +8,8 @@ Handles all core metric calculations for the pipeline, including:
 
 from typing import List
 import numpy as np
+import time
+
 from utils.error_handling import ErrorHandler
 
 
@@ -37,6 +39,8 @@ class MetricsCalculator:
             
             metric = None
             metric_func_name = self.config.target_metric
+            
+            start_time = time.time()
 
             if metric_func_name == 'two_regions_glm_diff':
                 metric = self._two_regions_glm_diff(data)
@@ -45,11 +49,15 @@ class MetricsCalculator:
             else:
                 raise ValueError(f"Unknown target_metric: {metric_func_name}")
 
+            duration = time.time() - start_time  # ⏱️ END BENCHMARK
+
             # Store metric in history
             self.metric_history.append(metric)
-
+    
             if self.logger:
-                self.logger.debug(f"Computed {metric_func_name}: {metric:.3f}")
+                self.logger.info(
+                    f"📊 Metric '{metric_func_name}' computed in {duration:.3f}s | value={metric:.4f}"
+                )
 
             return metric
 

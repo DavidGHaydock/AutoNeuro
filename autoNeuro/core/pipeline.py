@@ -90,8 +90,6 @@ class Pipeline:
         if self.experiment_manager:
             self.experiment_manager.log_experiment_info(self.config)
         self.logger.info(f"Mode: {self.config.modality} ({'offline' if self.config.offline_mode else 'online'})")
-        self.logger.info(f"Task duration: {self.config.task_duration}s")
-        self.logger.info(f"Rest duration: {self.config.min_rest_s}s")
 
     def _validate_task_space(self):
         self.logger.info(f"Task space directory: {self.config.task_space_directory}")
@@ -143,9 +141,13 @@ class Pipeline:
                 if self.block_manager.check_block_status():
                     self.complete_block()
                     dummy_done = True
+            
+            total_task_blocks = getattr(self.config, "total_task_blocks", None)
+            task_blocks_completed = 0
     
             # === 2. MAIN BLOCK LOOP ===
-            while time.time() < self.timing_manager.start_time + self.config.experiment_duration:
+            while total_task_blocks is None or task_blocks_completed < total_task_blocks:
+
                 if self.quit_requested or self._check_quit_signal():
                     break
     
@@ -230,6 +232,14 @@ class Pipeline:
     
                 if self.block_manager.check_block_status():
                     self.complete_block()
+                
+                if self.block_manager.current_block and self.block_manager.current_block.block_type == "task":
+                    task_blocks_completed += 1
+                    self.logger.info(f"✅ Completed task block {task_blocks_completed}/{total_task_blocks}")
+                
+                if total_task_blocks is not None and task_blocks_completed >= total_task_blocks:
+                    self.logger.info(f"Reached total task block limit ({total_task_blocks}). Ending experiment.")
+                    break
     
                 # === REST BLOCK ===
                 self.block_manager.start_new_block('rest', None)

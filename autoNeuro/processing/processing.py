@@ -49,10 +49,8 @@ class Preprocessor:
 
 class FMRIProcessor(Preprocessor):
     
-    def __init__(self, logger=None, bandpass_window_size: int = 0):
+    def __init__(self, logger=None):
         super().__init__(logger)
-        self.bandpass_window_size = bandpass_window_size
-        self._registered_buffer = []  # internal state, never leaves the process
 
     # -------------------------------------------------------------------------
     # INITIALISATION (first volume)
@@ -174,8 +172,6 @@ class FMRIProcessor(Preprocessor):
         """
         Preprocess subsequent volumes:
           - Registers new volume to native space.
-          - Maintains internal buffer of registered volumes.
-          - Applies windowed bandpass (if configured).
           - Applies mask.
         """
         try:
@@ -195,26 +191,9 @@ class FMRIProcessor(Preprocessor):
                 interpolator='nearestNeighbor'
             )
             vol_registered = vol_in_native.numpy()
-    
-            # 2. Maintain internal buffer 
-            if self.bandpass_window_size > 1:
-                self._registered_buffer.append(vol_registered)
-                if len(self._registered_buffer) > self.bandpass_window_size:
-                    self._registered_buffer.pop(0)
-            else:
-                self._registered_buffer = [vol_registered]
-    
-            # 3. Apply bandpass if we have enough data
-            if self.bandpass_window_size > 1 and len(self._registered_buffer) >= 2:
-                
-                filtered_vol = self.windowed_bandpass(np.stack(self._registered_buffer, axis=-1))
-                
-            else:
-                
-                filtered_vol = vol_registered
-    
+
             # 4. Apply mask and return final volume
-            masked_vol = self._apply_mask(filtered_vol, preproc_state)
+            masked_vol = self._apply_mask(vol_registered, preproc_state)
             self._log_debug("fMRI preprocessing completed successfully")
     
             return masked_vol
@@ -388,13 +367,6 @@ class FMRIProcessor(Preprocessor):
             return "roi"
         else:
             return "parcellation"
-    # -------------------------------------------------------------------------
-    # BANDPASS FILTER
-    # -------------------------------------------------------------------------
-    def windowed_bandpass(self, buffer_data: np.ndarray) -> np.ndarray:
-        # TODO: Implement your windowed bandpass filter here
-        # For now, just return the last volume in the buffer
-        return buffer_data[..., -1]
 
     # -------------------------------------------------------------------------
     # UTILS

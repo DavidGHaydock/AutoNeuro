@@ -8,6 +8,7 @@ import random
 from typing import Dict, Any, Optional
 import numpy as np
 import logging
+import time
 
 from managers.bayesian_optimizer import get_bayesian_agent
 
@@ -79,14 +80,25 @@ def choose_next_task(previous_metric: Optional[float],
                      completed_task_metric: float, 
                      config: Any,
                      agent_logger: logging.Logger) -> str:
-    """Choose next task based on agent strategy (JSON only)."""
+    
+    """Choose next task based on agent strategy."""
     if completed_task_name is None or completed_task_metric is None or np.isnan(completed_task_metric):
          agent_logger.warning("Agent: Invalid completed task info, selecting random task.")
          return select_random_task(config.task_space)
+
+    start_time = time.time()  # ⏱️ Start decision timer
+
     if config.agent_type == "binary":
-        return agent_binary(previous_metric, completed_task_name, completed_task_metric, config, agent_logger)
+        task = agent_binary(previous_metric, completed_task_name, completed_task_metric, config, agent_logger)
+        
     elif config.agent_type == "bayesian":
-        return agent_bayesian(previous_metric, completed_task_name, completed_task_metric, config, agent_logger)
+        task = agent_bayesian(previous_metric, completed_task_name, completed_task_metric, config, agent_logger)
+        
     else:
         agent_logger.error(f"Unknown agent type specified in config: {config.agent_type}")
         raise ValueError(f"Unknown agent type: {config.agent_type}")
+
+    duration = time.time() - start_time  # ⏱️ End decision timer
+    agent_logger.info(f"🧠 Agent decision time: {duration:.3f}s (selected: {task})")
+
+    return task

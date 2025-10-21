@@ -4,7 +4,7 @@
 # Pass the `config` object everywhere in your pipeline.
 
 from dataclasses import dataclass, field
-from typing import Optional, Any, Dict, List
+from typing import Optional, Any, Dict
 
 @dataclass
 class Config:
@@ -12,9 +12,8 @@ class Config:
     modality='fmri'
     offline_mode: bool = True
     base_dir: str = "."
-    experiment_duration: float = 1200.0
-    task_duration: float = 90.0
     min_rest_s: float = 5.0 # minimum rest block duration between tasks
+    total_task_blocks: int = 50 # how many blocks of task to run total
     
     # input port to receive volumes
     port_number: int = 18000
@@ -40,7 +39,6 @@ class Config:
     # Task space
     task_space_directory: str = "tasks/generated"
     task_space_file: str = "tasks/task_space.json"
-    task_space: Dict[str, Any] = field(default_factory=dict)
 
     # Timing & tolerances
     timing_tolerance: float = 0.1
@@ -48,24 +46,15 @@ class Config:
     # Display & stimulus
     screen_number: int = 0
     keypress_code: int = 54 # keycode for keyoboard number 6, which maps to right index finger for button box
-    stimulus_timing: Dict[str, float] = field(default_factory=lambda: {
-        "instruction_duration": 15.0,
-        "stimulus_duration": 2.0,
-        "isi_duration": 1.0,
-        "pre_stimulus_buffer": 3.0,
-        "post_stimulus_buffer": 6.0
-    })
-    experiment_axes: List[str] = field(default_factory=lambda: [
-        "cognitive_load",
-        "modality_weight",
-        "emotional_intensity"
-    ])
 
     # fMRI-specific (set these if using fMRI)
     tr_in_seconds: Optional[float] = 1.0
     n_dummy_seconds: Optional[int] = 8
     image_dimensions = (64, 64, 32)
-    bandpass_window_size: Optional[int] = 5
+    bandpass_window_size: Optional[int] = 5 # if you set this to 0 bandpass is skipped
+    bandpass_low: Optional[float] = 0.01 # in Hz
+    bandpass_high: Optional[float] = 0.1 
+    
     
     # how long the acquisiton pipe will wait for the initial volume before it times out
     max_wait_time: float = 300.0

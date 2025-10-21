@@ -19,7 +19,7 @@ autoNeuro_dir = os.path.join(current_dir, 'autoNeuro')
 sys.path.append(autoNeuro_dir)
 
 # Import and run the main application
-from core.main import run_script  # type: ignore
+from core.main import run_script
 
 if __name__ == '__main__':
     print("Starting Automatic Neuroscientist Experiment...")
