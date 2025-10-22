@@ -39,10 +39,10 @@ class Config:
     })
     
     # Task space
-    task_space_directory: str = "tasks/generated"
-    task_space_file: str = "tasks/task_space.json"
+    task_space_directory: str = "tasks/generated_test"
+    task_space_file: str = "tasks/generated_test/task_space_summary.json"
     
-    initial_samples_path: Optional[dict] = None#"tasks/example_initial_sampling.json" # or None for pseudo-random - set this to a path to a json file if you want to give a list of specific places to sample before training the model for task selection
+    initial_samples_path: Optional[dict] = "tasks/example_initial_sampling.json" # or None for pseudo-random - set this to a path to a json file if you want to give a list of specific places to sample before training the model for task selection
     
     # this will grab the number of burn in tasks you have in your set of samples if you define it
     if not initial_samples_path == None:

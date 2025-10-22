@@ -17,38 +17,51 @@ from managers.bayesian_optimizer import get_bayesian_agent
 # Burn-in random selection function
 # -------------------------------------------------------------
 
-def select_random_task(task_space: Dict[str, Any], exclude=None) -> str:
-    """Select a pseudo-random task not in exclude list from the task space."""
+def select_random_task(task_space: Dict[str, Any], exclude=None) -> Dict[str, Any]:
+    """
+    Select a pseudo-random task not in the exclude list from the task space.
+    Returns the full task dictionary, not just an ID.
+    """
     if not task_space or 'tasks' not in task_space or not task_space['tasks']:
         raise ValueError("Task space is empty or missing 'tasks' key")
+
     exclude = exclude or []
-    available_tasks = [t for t in task_space['tasks'] if t.get('id', str(t)) not in exclude]
+
+    # Accept either task_id or variant_id as unique identifiers
+    available_tasks = [
+        t for t in task_space['tasks']
+        if (t.get('variant_id') or t.get('task_id')) not in exclude
+    ]
+
     if not available_tasks:
         raise ValueError("No unused tasks available for selection")
+
     task = random.choice(available_tasks)
-    return task.get('id', str(task))
+    return task
+
 
 # -------------------------------------------------------------
 # Feed burn-in results before Bayesian phase
 # -------------------------------------------------------------
 
 def feed_initial_burn_in_results(config: Any,
+                                 task_space: Dict,
                                  agent_logger: logging.Logger,
                                  burn_in_results: List[Dict[str, Any]]):
     """
     Feed all burn-in results into the Bayesian optimizer before first decision.
     Each result must be a dict with keys: ['task_name', 'metric'].
     """
-    optimizer = get_bayesian_agent(config.task_space, agent_logger, config=config)
+    optimizer = get_bayesian_agent(task_space, agent_logger, config=config)
     agent_logger.info(f"📊 Feeding {len(burn_in_results)} burn-in results into Bayesian optimizer...")
 
     for result in burn_in_results:
         if result['metric'] is not None and not np.isnan(result['metric']):
-            optimizer.add_observation(
-                result['task_name'],
-                result['metric'],
-                time.time()
-            )
+            
+            task_id = result.get('variant_id') or result.get('task_id') or result['task_name']
+            
+            optimizer.add_observation(task_id, result['metric'], time.time())
+
             agent_logger.info(f"📈 Burn-in observation added: {result['task_name']} -> {result['metric']:.3f}")
         else:
             agent_logger.warning(

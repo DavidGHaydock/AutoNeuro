@@ -85,10 +85,10 @@ class BayesianOptimizer:
         self.logger.info(f"Using experiment axes: {self.experiment_axes}")
         
         # Task space analysis
-        self._analyze_task_space()
+        self._analyse_task_space()
         
-    def _analyze_task_space(self):
-        """Analyze the task space to extract dimensions and bounds."""
+    def _analyse_task_space(self):
+        """Analyse the task space to extract dimensions and bounds."""
         if not self.task_space or 'tasks' not in self.task_space:
             raise ValueError("Invalid task space structure")
         
@@ -105,9 +105,10 @@ class BayesianOptimizer:
         for dim in self.dimensions:
             values = set()
             for task in self.tasks:
-                if dim in task:
-                    values.add(task[dim])
+                if "dimension_values" in task and dim in task["dimension_values"]:
+                    values.add(task["dimension_values"][dim])
             self.dimension_values[dim] = sorted(list(values))
+
         
         # Create bounds for optimization (continuous space)
         self.bounds = np.array([
@@ -123,9 +124,10 @@ class BayesianOptimizer:
         # Find the task in the task space
         task_data = None
         for task in self.tasks:
-            if task.get('id') == task_id:
+            if task.get('variant_id') == task_id or task.get('task_id') == task_id:
                 task_data = task
                 break
+
         
         if task_data is None:
             self.logger.warning(f"Task {task_id} not found in task space")
@@ -135,7 +137,8 @@ class BayesianOptimizer:
         # Extract experiment parameters dynamically
         experiment_params = {}
         for axis in self.experiment_axes:
-            experiment_params[axis] = task_data.get(axis, 0.0)
+            experiment_params[axis] = task_data["dimension_values"].get(axis, 0.0)
+
         
         result = TaskResult(
             task_id=task_id,
@@ -367,14 +370,19 @@ class BayesianOptimizer:
         best_distance = float('inf')
         
         for task in self.tasks:
-            task_point = np.array([task.get(axis, 0.0) for axis in self.experiment_axes])
+            task_point = np.array([
+                task["dimension_values"].get(axis, 0.0)
+                for axis in self.experiment_axes
+            ])
+
             
             distance = np.linalg.norm(continuous_point - task_point)
             if distance < best_distance:
                 best_distance = distance
                 best_task = task
         
-        return best_task['id'] if best_task else None
+        return best_task.get('variant_id') or best_task.get('task_id')
+
     
     def suggest_next_task(self) -> str:
         """Suggest the next task to try using Bayesian optimization."""
@@ -444,7 +452,8 @@ class BayesianOptimizer:
     def _select_random_task(self) -> str:
         """Select a random task from the task space."""
         task = random.choice(self.tasks)
-        return task.get('id', str(task))
+        return task.get('variant_id', task.get('task_id'))
+
     
     def get_task_history(self) -> List[TaskResult]:
         """Get the task history."""

@@ -19,7 +19,7 @@ from processing.acquisition import DataAcquisition
 from processing.metrics import MetricsCalculator
 
 from presentation.presentation_manager import run_presentation_manager_process
-from utils.logging_utils import setup_child_process_logger, get_log_queue
+from utils.logging_utils import get_log_queue
 from utils.error_handling import ErrorHandler
 
 
@@ -210,7 +210,7 @@ class Pipeline:
                         ]
                         if burn_in_results:
                             self.logger.info(f"[MAIN] 📊 Feeding {len(burn_in_results)} burn-in results into Bayesian optimizer...")
-                            feed_initial_burn_in_results(self.config, self.agent_logger, burn_in_results)
+                            feed_initial_burn_in_results(self.config, self.task_space, self.agent_logger, burn_in_results)
                             burn_in_fed = True
                         else:
                             self.logger.warning("⚠️ No valid burn-in results found to feed into Bayesian optimizer.")

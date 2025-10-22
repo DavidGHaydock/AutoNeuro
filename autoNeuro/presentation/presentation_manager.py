@@ -302,22 +302,27 @@ class AudioPlaybackManager:
     def __init__(self, send_feedback):
         self._send_feedback = send_feedback
 
-    def play_audio(self, audio_bytes: bytes, duration: float):
-        """
-        Play audio from raw bytes. Sends feedback on success or failure.
-        NOTE: This is a blocking call due to sd.wait().
-        """
-        try:
-            audio_stream = io.BytesIO(audio_bytes)
-            data, samplerate = sf.read(audio_stream, dtype='float32')
+    def play_audio(self, audio_bytes: bytes, n_repeats: int = 1):
+       """
+       Play audio from raw bytes, repeating it n_repeats times.
+       Sends feedback on success or failure.
+       NOTE: This is a blocking call due to sd.wait().
+       """
+       try:
+           audio_stream = io.BytesIO(audio_bytes)
+           data, samplerate = sf.read(audio_stream, dtype='float32')
 
-            sd.play(data, samplerate)
-            sd.wait()  # Block until playback is finished
+           for i in range(n_repeats):
+               sd.play(data, samplerate)
+               sd.wait()  # Block until playback finishes
+               self._send_feedback({
+                   'status': 'audio_played',
+                   'repeat_index': i + 1,
+                   'total_repeats': n_repeats
+               })
 
-            self._send_feedback({'status': 'audio_played', 'duration': duration})
-        except Exception as e:
-            self._send_feedback({'status': 'audio_failed', 'error': str(e)})
-
+       except Exception as e:
+           self._send_feedback({'status': 'audio_failed', 'error': str(e)})
 
 
 # =========================================================
@@ -446,9 +451,9 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
                     # Blocking call; after it returns, clear the flag
                     audio_manager.play_audio(
                         data.get('stimulus_data'),
-                        data.get('stim_duration')
+                        data.get('n_repeats')
                     )
-                    executor._audio_playing = False
+
 
             # Send any feedback messages accumulated during this step
             while feedback_buffer:

@@ -159,18 +159,18 @@ class BlockManager:
     def _build_plan_from_task_params(self, metadata: dict) -> list:
         plan = []
     
-        # NEW: Add instructions screen if description is present
-        description = metadata.get("description")
-        if description:
+        # Add instructions screen if description is present
+        instructions = metadata.get("instructions")
+        instructions_duration = metadata.get("instructions_duration")
+        if instructions:
             plan.append({
                 "type": "instructions",
-                "text": description,
-                "duration": getattr(self.config, "instructions_duration")
+                "text": instructions,
+                "duration": instructions_duration
             })
     
-        task_params = metadata.get('task_params', {})
-        stim_dur_sequence = task_params["stim_dur_sequence"]
-        isi_sequence = task_params["isi_sequence"]
+        stim_dur_sequence  = metadata.get('stimulus_durations', {})
+        isi_sequence = metadata.get('isis', {})
     
         stimulus_files = metadata.get('stimulus_files', [])
         sequence = metadata.get('sequence', [])
@@ -207,6 +207,8 @@ class BlockManager:
                 stim_dur = stim_dur_sequence[i] if i < len(stim_dur_sequence) else 1.0
                 isi_dur = isi_sequence[i] if i < len(isi_sequence) else 0.0
                 task_duration += stim_dur + isi_dur
+                
+                n_repeats = metadata.get("n_repeats", 1)
     
                 plan.append({
                     'type': 'playing_audio',
@@ -215,7 +217,8 @@ class BlockManager:
                     'index': i,
                     'total': len(stimulus_files),
                     'stim_duration': stim_dur,
-                    'isi_duration': isi_dur
+                    'isi_duration': isi_dur,
+                    'n_repeats': n_repeats
                 })
     
         if len(stimulus_files) != len(stim_dur_sequence):

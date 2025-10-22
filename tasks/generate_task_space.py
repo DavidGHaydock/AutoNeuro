@@ -1,80 +1,148 @@
 #!/usr/bin/env python3
 """
-==============================================================
-Task Space Generator
-==============================================================
-
-Generates:
- - Per-task folders containing metadata.json, design_matrix.npy, and stimulus files
- - task_index.json listing all generated variants
- - task_space.json describing the overall parameter space
-
-Usage:
-    python generate_task_space.py
+Self-configuring task space generator (updated with:
+- automatic task type detection,
+- per-task instructions from TASK_FUNCTIONS,
+- sequence length and instruction duration in metadata).
 """
 
 import itertools
-import json
-import shutil
-from pathlib import Path
-from datetime import datetime
 import random
+import shutil
+import json
 import numpy as np
+from pathlib import Path
 from scipy.stats import gamma
+from datetime import datetime
+import soundfile as sf
+
 
 # ============================================================
 # USER CONFIGURATION SECTION
 # ============================================================
 
-# Root folders
-STIMULUS_ROOT = Path("tasks/stimuli")   # Where original stimuli are stored
-OUTPUT_ROOT   = Path("tasks/generated") # Where generated task folders go
+STIMULUS_ROOT = Path("stimuli")
+OUTPUT_ROOT   = Path("generated_test")
 
-# Parameter space (fully generalisable — add/remove dimensions freely)
-PARAMETER_SPACE = {
-    "modality_weight":      [0.3, 0.7],      # visual vs auditory
-    "emotional_intensity":  [0.1, 0.9],      # neutral vs emotional
-    "cognitive_load":       [0.1, 0.5, 0.8]  # target detection, 1-back, 2-back
-}
-
-# Mapping from dimension values to folder/label names
-STIMULUS_MAPPING = {
+dimension_config = {
     "modality_weight": {
-        PARAMETER_SPACE["modality_weight"][0]: "visual",
-        PARAMETER_SPACE["modality_weight"][1]: "auditory"
+        "type": "stimulus",
+        "levels": ["visual", "auditory"]
     },
     "emotional_intensity": {
-        PARAMETER_SPACE["emotional_intensity"][0]: "neutral",
-        PARAMETER_SPACE["emotional_intensity"][1]: "emotional"
+        "type": "stimulus",
+        "levels": ["neutral", "emotional"]
     },
     "cognitive_load": {
-        PARAMETER_SPACE["cognitive_load"][0]: "target_detection",
-        PARAMETER_SPACE["cognitive_load"][1]: "1-back",
-        PARAMETER_SPACE["cognitive_load"][2]: "2-back",
+        "type": "task",
+        "levels": ["target_detection", "1-back", "2-back"]
     }
 }
 
-# How many stimuli per block (base, before injected repeats)
+axis_limits = [-1, 1]
+
 N_STIMULUS_PER_BLOCK = 10
-
-# How many *variants* to generate per parameter combo
 N_VARIANTS_PER_TASK_COMBO = 4
+INSTRUCTION_DURATION_S = 10
+N_AUDIO_REPEATS = 1
 
-# Proportion of target events (injections) relative to base stimuli count
-TARGET_RATIO = 0.2  # e.g., 20% of stimuli are target events
-
-# Default per-stimulus timing settings
+TARGET_RATIO = 0.2
 DEFAULT_STIMULUS_DURATION = 2.0
 DEFAULT_ISI = 1.0
 ISI_JITTER_RANGE = (-0.3, 0.3)
-TR = 1.0  # seconds per volume for design matrix
+TR = 1.0  # seconds per volume
 
-# Optional: set a seed for reproducibility (comment out to keep fully random)
-# random.seed(42)
-# np.random.seed(42)
+# Drift regressors (polynomial baseline terms)
+ADD_DRIFT_TERMS = True     # set False to disable
+DRIFT_POLY_DEGREE = 2      # 0=intercept only, 1=+linear, 2=+quadratic, etc.
+STANDARDIZE_DESIGN = True  # z-score non-constant columns for numeric stability
+
+
 
 # ============================================================
-# HRF FUNCTION
+# TASK SEQUENCE GENERATION FUNCTIONS
+# ============================================================
+
+def generate_target_detection_sequence(stimuli, target_ratio):
+    """Target detection: press when the same stimulus as the FIRST appears again."""
+    target = stimuli[0]
+    sequence = stimuli.copy()
+    num_targets = max(1, int(len(stimuli) * target_ratio))
+    for _ in range(num_targets):
+        pos = random.randint(1, len(sequence))
+        sequence.insert(pos, target)
+    targets = [i for i, s in enumerate(sequence) if s == target and i != 0]
+    return sequence, targets
+
+
+def generate_one_back_sequence(stimuli, target_ratio):
+    """1-back: press when the same stimulus repeats immediately after itself."""
+    base = stimuli.copy()
+    random.shuffle(base)
+    num_targets = max(1, int(len(stimuli) * target_ratio))
+    positions = sorted(random.sample(range(1, len(base)), k=min(num_targets, max(1, len(base)-1))))
+    seq = []
+    target_indices = []
+    for i, item in enumerate(base):
+        if i in positions and len(seq) >= 1:
+            seq.append(seq[-1])
+            target_indices.append(len(seq) - 1)
+        seq.append(item)
+    return seq, target_indices
+
+
+def generate_two_back_sequence(stimuli, target_ratio):
+    """2-back: press when the same stimulus appears as two before."""
+    base = stimuli.copy()
+    random.shuffle(base)
+    num_targets = max(1, int(len(stimuli) * target_ratio))
+    if len(base) < 2:
+        return base, []
+    positions = sorted(random.sample(range(2, len(base)), k=min(num_targets, max(1, len(base)-2))))
+    seq = [base[0], base[1]]
+    target_indices = []
+    for i in range(2, len(base)):
+        if i in positions and len(seq) >= 2:
+            seq.append(seq[-2])
+            target_indices.append(len(seq) - 1)
+        seq.append(base[i])
+    return seq, target_indices
+
+
+# Each task label now includes a function + instructions text
+TASK_FUNCTIONS = {
+    "target_detection": {
+        "function": generate_target_detection_sequence,
+        "instructions": "Press the spacebar when the same stimulus as the first appears again."
+    },
+    "1-back": {
+        "function": generate_one_back_sequence,
+        "instructions": "Press the spacebar when the same stimulus repeats immediately after itself."
+    },
+    "2-back": {
+        "function": generate_two_back_sequence,
+        "instructions": "Press the spacebar when the current stimulus matches the one two before."
+    },
+}
+
+
+# ============================================================
+# INITIALISE PARAMETER SPACE & MAPPING
+# ============================================================
+
+PARAMETER_SPACE = {}
+STIMULUS_MAPPING = {}
+
+for dim_name, cfg in dimension_config.items():
+    dim_labels = cfg["levels"]
+    n_levels = len(dim_labels)
+    values = [np.mean(axis_limits)] if n_levels == 1 else np.linspace(axis_limits[0], axis_limits[1], n_levels).tolist()
+    PARAMETER_SPACE[dim_name] = values
+    STIMULUS_MAPPING[dim_name] = {val: label for val, label in zip(values, dim_labels)}
+
+
+# ============================================================
+# DESIGN MATRIX FUNCTIONS
 # ============================================================
 
 def spm_hrf(tr, oversampling=16, time_length=32.0):
@@ -87,15 +155,129 @@ def spm_hrf(tr, oversampling=16, time_length=32.0):
     hrf /= np.max(hrf)
     return hrf
 
+def build_polynomial_drift(n_timepoints: int, degree: int) -> (np.ndarray, list):
+    """
+    Return an (n_timepoints x (degree+1)) matrix with columns:
+      poly0 (intercept), poly1 (linear), poly2 (quadratic), ...
+    The time base is scaled to [-1, 1] for numerical conditioning.
+    """
+    t = np.linspace(-1.0, 1.0, n_timepoints)
+    cols = []
+    names = []
+    for d in range(degree + 1):
+        cols.append(t**d)                 # d=0 is the intercept
+        names.append(f"poly{d}")
+    X = np.column_stack(cols)
+    return X, names
+
+
+def build_design_matrix(
+    onsets: list,
+    total_duration: float,
+    TR: float,
+    add_drift_terms: bool = True,
+    drift_poly_degree: int = 2,
+    standardize: bool = True,
+) -> tuple[np.ndarray, list]:
+    """
+    Build a design matrix containing:
+      - HRF-convolved task regressor
+      - optional low-order polynomial drift terms
+    Returns (design_matrix, column_names).
+    """
+    # --- HRF-convolved task regressor ---
+    n_timepoints = int(total_duration / TR) + 10
+    stim_vector = np.zeros(n_timepoints)
+    for onset in onsets:
+        idx = int(onset / TR)
+        if idx < len(stim_vector):
+            stim_vector[idx] = 1.0
+
+    hrf = spm_hrf(TR)
+    task_reg = np.convolve(stim_vector, hrf)[:len(stim_vector)].reshape(-1, 1)
+
+    design_cols = [task_reg]
+    design_names = ["task_hrf"]
+
+    # --- Polynomial drifts ---
+    if add_drift_terms and drift_poly_degree >= 0:
+        drift_X, drift_names = build_polynomial_drift(n_timepoints, drift_poly_degree)
+        if standardize and drift_X.shape[1] > 1:
+            stds = drift_X[:, 1:].std(axis=0, ddof=1)
+            stds[stds == 0] = 1.0  # prevent division by zero
+            drift_X[:, 1:] = (drift_X[:, 1:] - drift_X[:, 1:].mean(axis=0)) / stds
+
+        design_cols.append(drift_X)
+        design_names.extend(drift_names)
+
+    # --- Stack all columns ---
+    design_matrix = np.hstack(design_cols)
+
+    if standardize:
+        design_matrix[:, 0] = (design_matrix[:, 0] - design_matrix[:, 0].mean()) / (
+            design_matrix[:, 0].std(ddof=1) or 1.0
+        )
+
+    return design_matrix, design_names
+
+
+
 # ============================================================
-# GENERATOR IMPLEMENTATION
+# TYPE DETECTION (visual vs auditory)
+# ============================================================
+
+def detect_task_type(stim_files):
+    """Infer task type based on stimulus file extensions."""
+    audio_exts = {".wav", ".mp3", ".flac", ".ogg", ".aiff", ".m4a"}
+    image_exts = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".gif"}
+    if not stim_files:
+        return "unknown"
+    ext = stim_files[0].suffix.lower()
+    if ext in audio_exts:
+        return "auditory"
+    elif ext in image_exts:
+        return "visual"
+    return "unknown"
+
+
+# ============================================================
+# AUDIO DURATION DETECTION
+# ============================================================
+
+
+def get_stimulus_duration(stim_file: Path, default_duration: float) -> float:
+    """
+    Determine the playback duration of a stimulus file.
+    For audio, read its actual duration; for other types, return the default.
+    """
+    audio_exts = {".wav", ".mp3", ".flac", ".ogg", ".aiff", ".m4a"}
+
+    ext = stim_file.suffix.lower()
+
+    # --- Audio stimuli ---
+    if ext in audio_exts:
+        try:
+            with sf.SoundFile(str(stim_file)) as f:
+                duration = len(f) / f.samplerate
+            return float(duration)
+        except Exception as e:
+            print(f"⚠️ Could not read duration for {stim_file}: {e}")
+            return default_duration
+
+    # --- Images or others ---
+    return default_duration
+
+
+
+# ============================================================
+# MAIN TASK SPACE GENERATION
 # ============================================================
 
 def generate_task_space():
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 
     dimension_names = list(PARAMETER_SPACE.keys())
-    dimension_ids   = [f"dimension_{i+1}" for i in range(len(dimension_names))]
+    dimension_ids = [f"dimension_{i+1}" for i in range(len(dimension_names))]
 
     task_index_entries = []
     task_space_summary = {
@@ -105,23 +287,32 @@ def generate_task_space():
     }
 
     combo_iter = list(itertools.product(*PARAMETER_SPACE.values()))
+
     for combo in combo_iter:
         label_map = dict(zip(dimension_ids, dimension_names))
         value_map = dict(zip(dimension_ids, combo))
-        
-        # Resolve stimulus folder based on dimension mappings
-        modality_folder = STIMULUS_MAPPING["modality_weight"][value_map["dimension_1"]]
-        emotion_folder  = STIMULUS_MAPPING["emotional_intensity"][value_map["dimension_2"]]
-        cog_task_type   = STIMULUS_MAPPING["cognitive_load"][value_map["dimension_3"]]
 
-        # Nice, folder-safe label for cognitive task type
-        COG_FOLDER_LABEL = {
-            "target_detection": "target",
-            "1-back": "1back",
-            "2-back": "2back",
-        }[cog_task_type]
+        folder_labels = []
+        task_function = None
+        task_label = None
+        task_instructions = ""
 
-        stim_dir = STIMULUS_ROOT / modality_folder / emotion_folder
+        # Identify what this combo means
+        for dim_id, dim_name in zip(dimension_ids, dimension_names):
+            val = value_map[dim_id]
+            label = STIMULUS_MAPPING[dim_name][val]
+            dim_type = dimension_config[dim_name]["type"]
+
+            if dim_type == "stimulus":
+                folder_labels.append(label)
+            elif dim_type == "task":
+                task_label = label
+                entry = TASK_FUNCTIONS.get(label, {})
+                task_function = entry.get("function")
+                task_instructions = entry.get("instructions", "")
+
+        # Locate stimulus directory
+        stim_dir = STIMULUS_ROOT.joinpath(*folder_labels)
         if not stim_dir.exists():
             raise FileNotFoundError(f"Stimulus folder not found: {stim_dir}")
 
@@ -129,43 +320,36 @@ def generate_task_space():
         if not all_stimulus_files:
             raise ValueError(f"No stimulus files found in: {stim_dir}")
 
-        # Generate multiple variants for this combo
+        task_type = detect_task_type(all_stimulus_files)
+
         for variant_idx in range(1, N_VARIANTS_PER_TASK_COMBO + 1):
-            # Define task/folder names
-            task_id    = f"{modality_folder}_{emotion_folder}_{COG_FOLDER_LABEL}"
+            task_id = "_".join(folder_labels + ([task_label] if task_label else []))
             variant_id = f"{task_id}_variant_{variant_idx}"
             task_output_dir = OUTPUT_ROOT / variant_id
             task_output_dir.mkdir(parents=True, exist_ok=True)
 
-            # Randomly sample base stimuli (without replacement)
             base_count = min(N_STIMULUS_PER_BLOCK, len(all_stimulus_files))
             stimulus_files = random.sample(all_stimulus_files, base_count)
 
-            # Generate sequence based on cognitive load type
-            if cog_task_type == "target_detection":
-                sequence, target_indices = generate_target_detection_sequence(stimulus_files, TARGET_RATIO)
-            elif cog_task_type == "1-back":
-                sequence, target_indices = generate_one_back_sequence(stimulus_files, TARGET_RATIO)
-            elif cog_task_type == "2-back":
-                sequence, target_indices = generate_two_back_sequence(stimulus_files, TARGET_RATIO)
+            if callable(task_function):
+                sequence, target_indices = task_function(stimulus_files, TARGET_RATIO)
             else:
-                raise ValueError(f"Unknown cognitive task type: {cog_task_type}")
+                sequence = stimulus_files
+                target_indices = []
 
-            # Copy files in generated order
             copied_files = []
             for i, stim_file in enumerate(sequence, start=1):
                 dest = task_output_dir / f"{variant_id}_stimulus_{i:03d}{stim_file.suffix}"
                 shutil.copy(stim_file, dest)
                 copied_files.append(dest)
 
-            # Stimulus timings
-            stimulus_durations = [DEFAULT_STIMULUS_DURATION] * len(copied_files)
-            isis = [
-                round(DEFAULT_ISI + random.uniform(*ISI_JITTER_RANGE), 3)
-                for _ in range(len(copied_files))
+            # get the duration of the sound file, otherwise just use defaultß
+            stimulus_durations = [
+                get_stimulus_duration(f, DEFAULT_STIMULUS_DURATION) for f in copied_files
             ]
 
-            # Compute onset times
+            isis = [round(DEFAULT_ISI + random.uniform(*ISI_JITTER_RANGE), 3) for _ in range(len(copied_files))]
+
             onsets = []
             current_time = 0.0
             for isi, dur in zip(isis, stimulus_durations):
@@ -173,43 +357,48 @@ def generate_task_space():
                 current_time += dur + isi
             total_duration = current_time
 
-            # Build pre-convolved design matrix
-            n_timepoints = int(total_duration / TR) + 10  # pad a little
-            stim_vector = np.zeros(n_timepoints)
-            for onset in onsets:
-                idx = int(onset / TR)
-                if idx < len(stim_vector):
-                    stim_vector[idx] = 1.0
-
-            hrf = spm_hrf(TR)
-            convolved = np.convolve(stim_vector, hrf)[:len(stim_vector)]
-
-            np.save(task_output_dir / "design_matrix.npy", convolved)
+            design_matrix, design_names = build_design_matrix(
+                onsets=onsets,
+                total_duration=total_duration,
+                TR=TR,
+                add_drift_terms=ADD_DRIFT_TERMS,
+                drift_poly_degree=DRIFT_POLY_DEGREE,
+                standardize=STANDARDIZE_DESIGN,
+            )
+            
+            np.save(task_output_dir / "design_matrix.npy", design_matrix)
             np.save(task_output_dir / "stim_onsets.npy", np.array(onsets))
 
-            # Build metadata
+
+            # =========================
+            # Metadata (clean + rich)
+            # =========================
             metadata = {
                 "task_id": task_id,
                 "variant_id": variant_id,
-                "dimension_values": value_map,         # machine-facing
-                "dimension_labels": label_map,         # human-readable mapping
-                "stimulus_source": str(stim_dir),
-                "stimulus_files": [str(f) for f in copied_files],
+                "type": task_type,
+                "instructions": task_instructions,
+                "instruction_duration": INSTRUCTION_DURATION_S,
                 "sequence": [f.stem for f in copied_files],
+                "sequence_length": len(copied_files),
+                "stimulus_files": [str(f) for f in copied_files],
+                "stimulus_source": str(stim_dir),
                 "stimulus_durations": stimulus_durations,
                 "isis": isis,
                 "total_duration": total_duration,
                 "target_indices": target_indices,
-                "task_type": cog_task_type,
+                "dimension_values": value_map,
+                "dimension_labels": label_map,
                 "hrf_convolved_design": "design_matrix.npy",
-                "stim_onsets": "stim_onsets.npy"
+                "design_matrix_columns": design_names,
+                "stim_onsets": "stim_onsets.npy",
+                "n_repeats": N_AUDIO_REPEATS
+
             }
 
-            # Save metadata.json
             with open(task_output_dir / "metadata.json", "w") as f:
                 json.dump(metadata, f, indent=2)
 
-            # Add to task index
             task_index_entries.append({
                 "variant_id": variant_id,
                 "task_id": task_id,
@@ -217,103 +406,30 @@ def generate_task_space():
                 "dimension_values": value_map
             })
 
-            # Add to task space summary
             task_space_summary["tasks"].append({
                 "task_id": task_id,
                 "variant_id": variant_id,
                 "dimension_values": value_map
             })
 
-    # ============================================================
-    # SAVE MASTER FILES
-    # ============================================================
-
-    task_index = {
+        generation_info = {
         "tasks": task_index_entries,
         "total_tasks": len(task_index_entries),
         "generation_timestamp": datetime.now().isoformat()
     }
-    with open(OUTPUT_ROOT / "generated" / "task_index.json", "w") as f:
-        json.dump(task_index, f, indent=2)
-
-    with open(OUTPUT_ROOT / "task_space.json", "w") as f:
+    
+    with open(OUTPUT_ROOT / "task_index.json", "w") as f:
+        json.dump(generation_info, f, indent=2)
+    
+    with open(OUTPUT_ROOT / "task_space_summary.json", "w") as f:
         json.dump(task_space_summary, f, indent=2)
-
-    print(f"✅ Generated {len(task_index_entries)} tasks into {OUTPUT_ROOT}")
-
-
-# --------------------------------------
-# Task sequence generation functions
-# --------------------------------------
-
-def generate_target_detection_sequence(stimuli, target_ratio):
-    """
-    Target detection: press when the same stimulus as the FIRST appears again.
-    Inserts proportional number of target events.
-    """
-    target = stimuli[0]
-    sequence = stimuli.copy()
-    num_targets = max(1, int(len(stimuli) * target_ratio))
-
-    inserted_positions = []
-    for _ in range(num_targets):
-        pos = random.randint(1, len(sequence))  # not at 0
-        sequence.insert(pos, target)
-        inserted_positions.append(pos)
-
-    # All positions where the target occurs excluding the very first (0)
-    targets = [i for i, s in enumerate(sequence) if s == target and i != 0]
-    return sequence, targets
+    
+    print(f"✅ Task space generation complete. Total tasks: {len(task_index_entries)}")
 
 
-def generate_one_back_sequence(stimuli, target_ratio):
-    """
-    1-back: press when the same stimulus repeats immediately after itself.
-    Inserts a proportional number of immediate repeats at random positions.
-    """
-    base = stimuli.copy()
-    random.shuffle(base)
-    num_targets = max(1, int(len(stimuli) * target_ratio))
-    # Choose base indices (>=1) where we'll insert repeats of the previous element
-    positions = sorted(random.sample(range(1, len(base)), k=min(num_targets, max(1, len(base)-1))))
-
-    seq = []
-    target_indices = []
-    for i, item in enumerate(base):
-        if i in positions and len(seq) >= 1:
-            # Insert repeat of previous element -> 1-back target at this position
-            seq.append(seq[-1])
-            target_indices.append(len(seq) - 1)
-        seq.append(item)
-
-    return seq, target_indices
-
-
-def generate_two_back_sequence(stimuli, target_ratio):
-    """
-    2-back: press when the same stimulus appears as two before.
-    Inserts a proportional number of 2-back matches at random positions.
-    """
-    base = stimuli.copy()
-    random.shuffle(base)
-    num_targets = max(1, int(len(stimuli) * target_ratio))
-    # Choose base indices (>=2) where we'll insert a duplicate of the element two back
-    if len(base) < 2:
-        return base, []
-
-    positions = sorted(random.sample(range(2, len(base)), k=min(num_targets, max(1, len(base)-2))))
-
-    seq = [base[0], base[1]]
-    target_indices = []
-    for i in range(2, len(base)):
-        if i in positions and len(seq) >= 2:
-            # Insert a duplicate of the element two back -> 2-back target at this position
-            seq.append(seq[-2])
-            target_indices.append(len(seq) - 1)
-        seq.append(base[i])
-
-    return seq, target_indices
-
+# ============================================================
+# ENTRY POINT
+# ============================================================
 
 if __name__ == "__main__":
     generate_task_space()

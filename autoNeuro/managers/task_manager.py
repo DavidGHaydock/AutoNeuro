@@ -13,6 +13,7 @@ class TaskManager:
             else None
         )
         self.error_handler = ErrorHandler(self.logger)
+        
         self.task_space = task_space
 
         # Track initial samples if provided
@@ -94,7 +95,7 @@ class TaskManager:
                 )
                 if self.logger:
                     self.logger.info(
-                        f"Bayesian phase: selected next task '{selected_task}'"
+                        f"Agent phase: selected next task '{selected_task}'"
                     )
                 return selected_task
 
@@ -136,8 +137,7 @@ class TaskManager:
             except Exception as e:
                 self.logger.warning(f"Could not get Bayesian agent history: {e}")
             
-            # Fallback to local task history
-            return self.task_history
+            return
             
         except Exception as e:
             self.error_handler.handle_error(e, "task history retrieval")

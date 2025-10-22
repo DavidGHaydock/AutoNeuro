@@ -1,1 +1,1 @@
-{  "tasks": [      "2back_visual_emotional",      "0back_auditory_neutral",      "0back_visual_neutral",      "1back_auditory_neutral"      ]}
+{  "tasks": [      "auditory_emotional_1-back",      "auditory_neutral_target_detection",      "visual_emotional_2-back",      "visual_neutral_target_detection"      ]}
