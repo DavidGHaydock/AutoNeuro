@@ -57,86 +57,81 @@ class BlockManager:
     def start_new_block(self, block_type: str, task_name: str = None) -> None:
         """Start a new block and present using PresentationManager."""
         try:
+            # Close and record any previous block
             if self.current_block:
                 self.current_block.end_time = time.time()
                 self._log_block_completion()
                 self.blocks.append(self.current_block)
-
+    
             # -------------------------------------------------------------
-            # Create new block
+            # Assign a unique block_id
+            # -------------------------------------------------------------
+            block_id = len(self.blocks) + 1
+    
+            # -------------------------------------------------------------
+            # Create the new block
             # -------------------------------------------------------------
             self.current_block = Block(
                 block_type=block_type,
+                block_id=block_id,
                 task_name=task_name,
-                start_time=None  # set after stimulus initialization
+                start_time=None  # will be set below after plan send
             )
-
-            self.logger.info(f"\n=== Starting new {block_type} block ===")
-
+    
+            self.logger.info(f"\n=== Starting new {block_type} block (block_id={block_id}) ===")
+    
             # -------------------------------------------------------------
-            # Handle different block types
+            # Handle block type logic
             # -------------------------------------------------------------
-
-            # Handle dummy data 
             if block_type == 'dummy_data':
-                
                 duration = getattr(self.config, 'n_dummy_seconds', 8)
-
                 plan = [{'type': 'dummy_data', 'duration': duration, 'text': "Preparing experiment..."}]
-                self._send_presentation_plan(plan)
+                self._send_presentation_plan(plan, block_id)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
-
-            # handle rest block
+    
             elif block_type == 'rest':
                 min_rest = getattr(self.config, 'min_rest_s', 5.0)
                 duration = min_rest
-            
                 plan = [{
                     'type': 'rest',
                     'duration': min_rest,
                     'instructions': "Rest Block. Please keep your eyes open and stay still."
                 }]
-                self._send_presentation_plan(plan)
+                self._send_presentation_plan(plan, block_id)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
-            
-                self.logger.info(f"Started rest block: minimum {min_rest}s. Will wait longer if agent decision not ready.")
-
-            # Handle task block
-            elif task_name:  # Task blocks
+                self.logger.info(f"Started rest block (block_id={block_id}), min {min_rest}s.")
+    
+            elif task_name:
                 self.logger.info(f"Task: {task_name}")
                 try:
                     metadata = self._get_task_file_path(task_name)
-                    
-                    
                     if metadata:
                         self.current_block.metadata = metadata
                         plan, block_duration = self._build_plan_from_task_params(metadata)
-                        
                         duration = block_duration
-                        
-                        self._send_presentation_plan(plan)
-
+                        self._send_presentation_plan(plan, block_id)
                         self.block_start_time = time.time()
                         self.current_block.start_time = self.block_start_time
                         self.current_block.presentation_started = True
                     else:
                         self.error_handler.log_warning(f"Could not find task parameters for {task_name}")
                 except Exception as e:
-                    self.error_handler.handle_error(e, "task presentation")\
-            
+                    self.error_handler.handle_error(e, "task presentation")
+    
             if duration is not None:
                 expected_TRs = int(np.ceil(duration / self.config.tr_in_seconds))
                 self.current_block.expected_volumes = expected_TRs
-                self.logger.info(f"Expecting ~{expected_TRs} volumes for this {block_type} block.")
-
+                self.logger.info(f"Expecting ~{expected_TRs} volumes for this {block_type} block (block_id={block_id}).")
+    
             self.logger.info("=====================================")
-
+    
         except Exception as e:
             self.error_handler.handle_error(e, "block start")
 
-    def _send_presentation_plan(self, plan: list):
+
+    def _send_presentation_plan(self, plan: list, block_id: int):
         """Send a presentation plan to PresentationManager and wait for 'running' status."""
         if not self._presentation_manager_cmd_pipe or not self._presentation_manager_status_pipe:
             self.logger.warning("PresentationManager pipes not set, cannot send plan.")
@@ -379,6 +374,7 @@ class BlockManager:
         try:
             return [
                 {
+                    'block_id': block.block_id,
                     'block_type': block.block_type,
                     'task_name': block.task_name,
                     'start_time': block.start_time,
@@ -397,7 +393,8 @@ class BlockManager:
         """Log completion of current block."""
         try:
             duration = self.current_block.get_duration()
-            self.logger.info(f"\n=== Completed {self.current_block.block_type} block ===")
+            bid = getattr(self.current_block, "block_id", "?")
+            self.logger.info(f"\n=== Completed {self.current_block.block_type} block (block_id={bid}) ===")
             self.logger.info(f"Duration: {duration:.2f}s")
             if self.current_block.metric is not None:
                 self.logger.info(f"Metric value: {self.current_block.metric:.3f}")

@@ -86,6 +86,9 @@ class DataAcquisition:
         Handles incoming data from the scanner pipe and block control messages.
         Starts in 'dummy' mode, switches to 'task' mode when instructed.
         """
+        
+        block_id = 0
+        
         # --- Set up proper child process logging ---
         logger = setup_child_process_logger(
             logs_dir=logs_folder,
@@ -101,7 +104,6 @@ class DataAcquisition:
         
         self.logger = logger
         self.logger.info("[Acquisition] Child process logger initialized and connected to parent QueueListener.")
-        
                 
         try:
             preprocessor = None
@@ -125,32 +127,41 @@ class DataAcquisition:
                     while control_pipe.poll():
                         ctrl_msg = control_pipe.recv()
                         got_command = True
-    
-                        if ctrl_msg == "dummy":
-                            mode = "dummy"
-                            self.logger.info("[Acquisition] Switched mode to DUMMY")
-                            try:
-                                control_pipe.send({"type": "mode", "value": "dummy"})
-                            except:
-                                pass
-    
-                        elif ctrl_msg == "start_task":
-                            mode = "task"
-                            self.logger.info("[Acquisition] Switched mode to TASK")
-                            preprocessor = FMRIProcessor(logger=None)
-                            is_initialised = False
-                            try:
-                                control_pipe.send({"type": "mode", "value": "task"})
-                            except:
-                                pass
-    
-                        elif ctrl_msg == "shutdown":
-                            self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
-                            return
-    
-                        else:
-                            self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
-    
+                
+                        # --- Backward compatibility: allow legacy strings ---
+                        if isinstance(ctrl_msg, str):
+                            ctrl_msg = {"command": ctrl_msg}
+                
+                        if isinstance(ctrl_msg, dict):
+                            cmd = ctrl_msg.get("command")
+                            if cmd == "dummy":
+                                mode = "dummy"
+                                block_id = ctrl_msg.get("block_id", block_id)
+                                self.logger.info(f"[Acquisition] Switched mode to DUMMY (block_id={block_id})")
+                                control_pipe.send({"type": "mode", "value": "dummy", "block_id": block_id})
+                
+                            elif cmd == "start_task":
+                                mode = "task"
+                                block_id = ctrl_msg.get("block_id", block_id)
+                                self.logger.info(f"[Acquisition] Switched mode to TASK (block_id={block_id})")
+                
+                                # IMPORTANT: tell MAIN we are initializing now (on the SCANNER PIPE)
+                                scanner_pipe.send({
+                                    "type": "mode_confirmed",
+                                    "mode": "task",
+                                    "block_id": block_id
+                                })
+                
+                                preprocessor = FMRIProcessor(logger=None)
+                                is_initialised = False
+                                control_pipe.send({"type": "mode", "value": "task", "block_id": block_id})
+                
+                            elif cmd == "shutdown":
+                                self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
+                                return
+                            else:
+                                self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
+
                 # --- 2️ If no command and still dummy, yield briefly ---
                 if mode == "dummy" and not got_command and not control_pipe.poll():
                     time.sleep(0.01)
@@ -166,17 +177,20 @@ class DataAcquisition:
                     # Compute time since first dummy volume
                     arrival_time = time.time() - scan_start_time
                     
-                    self.logger.info(f"[DAQ] 📡 Volume {volume_idx} ARRIVED at {arrival_time:.3f}s (mode={mode}) | shape={raw_volume.shape}")
+                    self.logger.info(f"[DAQ] 📡 Volume {volume_idx} ARRIVED from scanner at {arrival_time:.3f}s (mode={mode}) | shape={raw_volume.shape}")
                 
                 except StopIteration:
                     self.logger.info("[Acquisition] No more volumes available. Ending acquisition.")
                     scanner_pipe.send(None)
                     break
-                
                     
                 # --- 4️ Process based on mode ---
                 if mode == "dummy":
-                    scanner_pipe.send({"type": "dummy_ack"})
+                    scanner_pipe.send({"type": "dummy_ack", 
+                                       "volume_idx": volume_idx, 
+                                       "block_id": block_id,
+                                       "mode": mode
+                                       })
                     continue
     
                 elif mode == "task":
@@ -194,7 +208,7 @@ class DataAcquisition:
                             experiment_folder=debug_folder
                         )
                         t1 = time.time()
-                        self.logger.info(f"[DAQ] ⏱️ Initial preprocessing took {t1 - t0:.3f}s")
+                        self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {volume_idx} took {t1 - t0:.3f}s")
                         is_initialised = True
                     else:
                         t0 = time.time()
@@ -202,7 +216,14 @@ class DataAcquisition:
                         t1 = time.time()
                         self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {volume_idx} took {t1 - t0:.3f}s")
     
-                    scanner_pipe.send({"type": "processed", "data": processed})
+                    scanner_pipe.send({
+                        "type": "processed",
+                        "data": processed,
+                        "volume_idx": volume_idx,
+                        "block_id": block_id,
+                        "mode": mode
+                    })
+
     
                 else:
                     self.logger.warning(f"[Acquisition] Unknown mode '{mode}', skipping volume.")

@@ -20,6 +20,7 @@ class Block:
     """Experimental block (task or rest)"""
     block_type: str  # 'task' or 'rest'
     start_time: float
+    block_id: int
     task_name: Optional[str] = None
     task_params: Optional[Dict[str, Any]] = None
     end_time: Optional[float] = None
