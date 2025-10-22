@@ -10,10 +10,14 @@ import logging
 
 from processing.processing import FMRIProcessor
 from utils.error_handling import ErrorHandler
+from utils.logging_utils import setup_child_process_logger, get_log_queue
+from logging.handlers import QueueHandler
+
+
 
 class DataAcquisition:
     
-    def __init__(self, config, logger=None, experiment_folder=None):
+    def __init__(self, config, logger=None, experiment_folder=None, logs_folder=None):
         self.config = config
         self.logger = logger
         self.error_handler = ErrorHandler(self.logger)
@@ -22,6 +26,7 @@ class DataAcquisition:
         self.is_connected = False
         self.control_pipe = None  # for block control
         self.experiment_folder = experiment_folder
+        self.logs_folder = logs_folder
 
     def establish_connection(self, control_pipe=None) -> Optional[np.ndarray]:
         """
@@ -39,10 +44,10 @@ class DataAcquisition:
             if control_pipe is not None:
                 self.control_pipe = control_pipe  # Save for use in child process
             
-            # initialise the function that handles input data
+            # initialise the function that handles input data and logger sending
             self.scanner_process = Process(
                 target=self._handle_data_stream_with_block_control,
-                args=(scanner_pipe_child, control_pipe)
+                args=(scanner_pipe_child, control_pipe, self.logs_folder, get_log_queue())
             )
             # start the process
             self.scanner_process.start()
@@ -76,21 +81,28 @@ class DataAcquisition:
             self.error_handler.handle_error(e, "scanner connection establishment")
             return None
 
-    def _handle_data_stream_with_block_control(self, scanner_pipe, control_pipe):
+    def _handle_data_stream_with_block_control(self, scanner_pipe, control_pipe, logs_folder, log_queue):
         """
         Handles incoming data from the scanner pipe and block control messages.
         Starts in 'dummy' mode, switches to 'task' mode when instructed.
         """
-        # Ensure logging goes to the terminal
-        logger = logging.getLogger("AcquisitionProcess")
-        logger.setLevel(logging.INFO)
-        if not logger.hasHandlers():
-            ch = logging.StreamHandler()
-            ch.setLevel(logging.INFO)
-            formatter = logging.Formatter('%(asctime)s %(processName)s %(levelname)s: %(message)s')
-            ch.setFormatter(formatter)
-            logger.addHandler(ch)
+        # --- Set up proper child process logging ---
+        logger = setup_child_process_logger(
+            logs_dir=logs_folder,
+            logger_name="AcquisitionProcess",
+            add_console_handler=False  # don't print to child's console
+        )
+        
+        # Add a QueueHandler to send logs back to the parent process
+        if log_queue is not None:
+            qh = QueueHandler(log_queue)
+            qh.setLevel(logging.INFO)
+            logger.addHandler(qh)
+        
         self.logger = logger
+        self.logger.info("[Acquisition] Child process logger initialized and connected to parent QueueListener.")
+        
+                
         try:
             preprocessor = None
             preproc_state = None
@@ -104,8 +116,7 @@ class DataAcquisition:
             else:
                 volume_iter = self._online_volume_generator()
     
-            if self.logger:
-                self.logger.info("[Acquisition] Acquisition loop started in DUMMY mode.")
+            self.logger.info("[Acquisition] Acquisition loop started in DUMMY mode.")
     
             while True:
                 # --- 1️ Always check for control commands FIRST ---
@@ -117,8 +128,7 @@ class DataAcquisition:
     
                         if ctrl_msg == "dummy":
                             mode = "dummy"
-                            if self.logger:
-                                self.logger.info("[Acquisition] Switched mode to DUMMY")
+                            self.logger.info("[Acquisition] Switched mode to DUMMY")
                             try:
                                 control_pipe.send({"type": "mode", "value": "dummy"})
                             except:
@@ -126,8 +136,7 @@ class DataAcquisition:
     
                         elif ctrl_msg == "start_task":
                             mode = "task"
-                            if self.logger:
-                                self.logger.info("[Acquisition] Switched mode to TASK")
+                            self.logger.info("[Acquisition] Switched mode to TASK")
                             preprocessor = FMRIProcessor(logger=None)
                             is_initialised = False
                             try:
@@ -136,13 +145,11 @@ class DataAcquisition:
                                 pass
     
                         elif ctrl_msg == "shutdown":
-                            if self.logger:
-                                self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
+                            self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
                             return
     
                         else:
-                            if self.logger:
-                                self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
+                            self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
     
                 # --- 2️ If no command and still dummy, yield briefly ---
                 if mode == "dummy" and not got_command and not control_pipe.poll():
@@ -159,13 +166,10 @@ class DataAcquisition:
                     # Compute time since first dummy volume
                     arrival_time = time.time() - scan_start_time
                     
-                    if self.logger:
-                        self.logger.info(
-                            self.logger.info(f"[DAQ] 📡 Volume {volume_idx} ARRIVED at {arrival_time:.3f}s (mode={mode}) | shape={raw_volume.shape}")
-                        )
+                    self.logger.info(f"[DAQ] 📡 Volume {volume_idx} ARRIVED at {arrival_time:.3f}s (mode={mode}) | shape={raw_volume.shape}")
+                
                 except StopIteration:
-                    if self.logger:
-                        self.logger.info("[Acquisition] No more volumes available. Ending acquisition.")
+                    self.logger.info("[Acquisition] No more volumes available. Ending acquisition.")
                     scanner_pipe.send(None)
                     break
                 
@@ -176,7 +180,6 @@ class DataAcquisition:
                     continue
     
                 elif mode == "task":
-                    
                     debug_folder = os.path.join(
                         self.experiment_folder,
                         "debug_preprocessing"
@@ -191,21 +194,18 @@ class DataAcquisition:
                             experiment_folder=debug_folder
                         )
                         t1 = time.time()
-                        if self.logger:
-                            self.logger.info(f"[DAQ] ⏱️ Initial preprocessing took {t1 - t0:.3f}s")
+                        self.logger.info(f"[DAQ] ⏱️ Initial preprocessing took {t1 - t0:.3f}s")
                         is_initialised = True
                     else:
                         t0 = time.time()
                         processed = preprocessor.preprocess(raw_volume, preproc_state)
                         t1 = time.time()
-                        if self.logger:
-                            self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {volume_idx} took {t1 - t0:.3f}s")
+                        self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {volume_idx} took {t1 - t0:.3f}s")
     
                     scanner_pipe.send({"type": "processed", "data": processed})
     
                 else:
-                    if self.logger:
-                        self.logger.warning(f"[Acquisition] Unknown mode '{mode}', skipping volume.")
+                    self.logger.warning(f"[Acquisition] Unknown mode '{mode}', skipping volume.")
                     time.sleep(0.01)
     
         except Exception as e:

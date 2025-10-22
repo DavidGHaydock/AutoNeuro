@@ -20,8 +20,10 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, asdict
 import numpy as np
+import atexit
 
-from .logging_utils import LoggerSetup
+from .logging_utils import LoggerSetup, start_queue_listener, stop_queue_listener
+
 
 
 @dataclass
@@ -103,11 +105,17 @@ class ExperimentManager:
         # Set up logger for this experiment
         self.logger = self._setup_experiment_logger()
         
+        # Start central QueueListener for child logs
+        self.log_queue = start_queue_listener(self.logger)
+        # ensure clean shutdown on exit
+        atexit.register(stop_queue_listener)
+        
         # Store experiment data
         self.blocks: List[BlockResult] = []
         self.experiment_start_time: Optional[float] = None
         self.experiment_end_time: Optional[float] = None
         self.config_summary: Dict[str, Any] = {}
+
         
     def _create_experiment_timestamp(self) -> None:
         """Create a timestamp string for this experiment."""

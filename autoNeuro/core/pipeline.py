@@ -19,6 +19,7 @@ from processing.acquisition import DataAcquisition
 from processing.metrics import MetricsCalculator
 
 from presentation.presentation_manager import run_presentation_manager_process
+from utils.logging_utils import setup_child_process_logger, get_log_queue
 from utils.error_handling import ErrorHandler
 
 
@@ -45,7 +46,12 @@ class Pipeline:
         self._status_parent, self._status_child = Pipe()
         self._presentation_proc = Process(
             target=run_presentation_manager_process,
-            args=(self._cmd_child, self._status_child, window_size, config)
+            args=(self._cmd_child,
+                  self._status_child,
+                  window_size,
+                  config, 
+                  experiment_manager.logs_folder,
+                  get_log_queue())
         )
         self._presentation_proc.start()
         ready_msg = self._status_parent.recv()
@@ -70,7 +76,11 @@ class Pipeline:
 
         # Data acquisition and control pipe
         self.control_parent, self.control_child = Pipe()
-        self.acquisition = DataAcquisition(config, logger=self.data_logger, experiment_folder=experiment_folder)
+        self.acquisition = DataAcquisition(config, 
+                                           logger=self.data_logger, 
+                                           experiment_folder=experiment_folder,
+                                           logs_folder=experiment_manager.logs_folder
+                                           )
 
     def initialise(self):
         self.logger.info("\n=== Pipeline Initialization ===")

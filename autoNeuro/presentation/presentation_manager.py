@@ -2,9 +2,9 @@
 PresentationManager: Unified presentation process for experiment visual and auditory display.
 
 Integrates:
-- Plan execution and state stepping (from PersistentWindowManager)
-- Drawing logic (from PersistentWindowManager)
-- Audio management (from StimPresenter's AudioPlaybackManager)
+- Plan execution and state stepping 
+- Drawing logic
+- Audio management
 - Feedback event routing (all feedback/events sent via one pipe)
 
 Usage:
@@ -19,19 +19,24 @@ with a single unified process handling both visual and auditory presentation.
 
 import time
 import traceback
-from multiprocessing import Process, Pipe
-from typing import Dict, Any, List, Optional, Callable
+from typing import List, Optional, Callable
+import logging
+
+from io import BytesIO
+
+# --- Visual ---
 import pyglet
 from pyglet.window import key
-from io import BytesIO
-import logging
-import sys
-import os
 
 # --- Audio ---
 import io
 import sounddevice as sd
 import soundfile as sf
+
+# project internal logging functions
+from utils.logging_utils import setup_child_process_logger
+from logging.handlers import QueueHandler
+
 
 # =========================================================
 #  PRESENTATION PLAN EXECUTION
@@ -145,7 +150,7 @@ class PresentationPlanExecutor:
                     stim_idx = current_event.get('index', self.current_index)
                     total = current_event.get('total', len(self.presentation_plan))
                     self.logger.info(
-                        f"Presenting stimulus {stim_idx+1}/{total} | stim_duration: {stim_duration}"
+                        f"[PRES] 📺 stimulus {stim_idx+1}/{total} | stim_duration: {stim_duration}"
                     )
                     self._last_stimulus_logged = self.current_index
 
@@ -154,7 +159,7 @@ class PresentationPlanExecutor:
                 if isi_duration > 0:
                     self.in_isi = True
                     self.phase_start_time = now
-                    self.logger.info(f"isi {isi_duration}")
+                    self.logger.info(f"[PRES] 📺 isi {isi_duration}")
                 else:
                     self.current_index += 1
                     self.in_isi = False
@@ -319,7 +324,7 @@ class AudioPlaybackManager:
 #  MAIN PROCESS ENTRY POINT
 # =========================================================
 
-def run_presentation_manager_process(cmd_conn, status_conn, window_size, config):
+def run_presentation_manager_process(cmd_conn, status_conn, window_size, config, logs_folder=None, log_queue=None):
     """
     Unified entry point for the presentation process.
     - Creates the Pyglet window
@@ -334,8 +339,22 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config)
         config: Configuration object with screen_number and keypress_code attributes
     """
 
-    logging.basicConfig(level=logging.INFO)
-    logger = logging.getLogger("PresentationManager")
+    
+    # --- Proper child-process logger setup ---
+    logger = setup_child_process_logger(
+        logs_dir=logs_folder or ".",
+        logger_name="PresentationManager",
+        add_console_handler=False  # child won't print directly to its own stdout
+    )
+    
+    # Attach QueueHandler to forward logs to the parent console
+    if log_queue is not None:
+        qh = QueueHandler(log_queue)
+        qh.setLevel(logging.INFO)
+        logger.addHandler(qh)
+    
+    logger.info("[PresentationManager] Child process logger initialized and connected to parent QueueListener.")
+
 
     try:
         # --- Create window on the selected screen ---
