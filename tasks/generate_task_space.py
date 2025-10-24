@@ -16,7 +16,6 @@ from scipy.stats import gamma
 from datetime import datetime
 import soundfile as sf
 
-
 # ============================================================
 # USER CONFIGURATION SECTION
 # ============================================================
@@ -113,15 +112,15 @@ def generate_two_back_sequence(stimuli, target_ratio):
 TASK_FUNCTIONS = {
     "target_detection": {
         "function": generate_target_detection_sequence,
-        "instructions": "Press the spacebar when the same stimulus as the first appears again."
+        "instructions": "Press the button when the same stimulus as the first appears again."
     },
     "1-back": {
         "function": generate_one_back_sequence,
-        "instructions": "Press the spacebar when the same stimulus repeats immediately after itself."
+        "instructions": "Press the button when the same stimulus repeats immediately after itself."
     },
     "2-back": {
         "function": generate_two_back_sequence,
-        "instructions": "Press the spacebar when the current stimulus matches the one two before."
+        "instructions": "Press the button when the current stimulus matches the one two before."
     },
 }
 
@@ -186,7 +185,7 @@ def build_design_matrix(
     Returns (design_matrix, column_names).
     """
     # --- HRF-convolved task regressor ---
-    n_timepoints = int(total_duration / TR) + 10
+    n_timepoints = int(np.ceil(total_duration) / TR)
     stim_vector = np.zeros(n_timepoints)
     for onset in onsets:
         idx = int(onset / TR)
@@ -355,7 +354,13 @@ def generate_task_space():
             for isi, dur in zip(isis, stimulus_durations):
                 onsets.append(current_time)
                 current_time += dur + isi
+            
             total_duration = current_time
+            
+            # Add instruction duration at the start of the task
+            onsets = [t + INSTRUCTION_DURATION_S for t in onsets]
+            total_duration += INSTRUCTION_DURATION_S
+
 
             design_matrix, design_names = build_design_matrix(
                 onsets=onsets,
@@ -366,8 +371,11 @@ def generate_task_space():
                 standardize=STANDARDIZE_DESIGN,
             )
             
-            np.save(task_output_dir / "design_matrix.npy", design_matrix)
-            np.save(task_output_dir / "stim_onsets.npy", np.array(onsets))
+            design_matrix_out_path = task_output_dir / "design_matrix.npy"
+            stim_onsets_out_path = task_output_dir / "stim_onsets.npy"
+            
+            np.save(design_matrix_out_path, design_matrix)
+            np.save(stim_onsets_out_path, np.array(onsets))
 
 
             # =========================
@@ -389,9 +397,9 @@ def generate_task_space():
                 "target_indices": target_indices,
                 "dimension_values": value_map,
                 "dimension_labels": label_map,
-                "hrf_convolved_design": "design_matrix.npy",
+                "hrf_convolved_design": str(design_matrix_out_path),
                 "design_matrix_columns": design_names,
-                "stim_onsets": "stim_onsets.npy",
+                "stim_onsets": str(stim_onsets_out_path),
                 "n_repeats": N_AUDIO_REPEATS
 
             }

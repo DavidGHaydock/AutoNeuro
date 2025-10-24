@@ -25,7 +25,7 @@ class Config:
     agent_type: str = "bayesian"
     agent_threshold: float = 0.1
     bayesian_min_samples: int = 5
-    bayesian_optimization: Dict[str, Any] = field(default_factory=lambda: {
+    bayesian_optimisation: Dict[str, Any] = field(default_factory=lambda: {
         "kernel_type": "matern",
         "kernel_nu": 1.5,
         "white_noise": 0.1,
@@ -47,7 +47,7 @@ class Config:
     # this will grab the number of burn in tasks you have in your set of samples if you define it
     if not initial_samples_path == None:
         with open(initial_samples_path, "r") as f:
-            samples = json.load(f)
+            samples = json.load(f)["tasks"]
             n_burn_in_tasks = len(samples)
     else:
         n_burn_in_tasks: int = 5 # set the number of pseudo-randomly selected tasks here if you don't want to supply your own initial samples of the space
@@ -66,6 +66,11 @@ class Config:
     
     # how long the acquisiton pipe will wait for the initial volume before it times out
     max_wait_time: float = 300.0
+    
+    # how much information you want printed to the terminal
+    # all logs are always saved in the results folder
+    verbosity: str = "info"  # options: "debug", "info", "warning", "error", "critical"
+
 
     def validate(self):
         """Quick validation for required fields."""

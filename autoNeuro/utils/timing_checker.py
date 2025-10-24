@@ -9,9 +9,9 @@ from typing import Optional, Dict
 from core.data_structures import DataPoint
 from utils.error_handling import ErrorHandler
 
-class TimingManager:
+class TimingChecker:
     """
-    TimingManager requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
+    TimingChecker requires a logger or experiment_manager for logging. No fallback logger creation is allowed.
 
     Now only uses config passed at __init__, does not mutate or fetch config from anywhere else.
     """
@@ -33,8 +33,8 @@ class TimingManager:
         }
         self._recovery_count = 0
 
-    def initialize(self) -> float:
-        """Initialize timing tracking"""
+    def initialise(self) -> float:
+        """Initialise timing tracking"""
         try:
             self.start_time = time.time()
             self.last_data_time = self.start_time

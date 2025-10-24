@@ -96,14 +96,14 @@ class BlockManager:
                 plan = [{
                     'type': 'rest',
                     'duration': min_rest,
-                    'instructions': "Rest Block. Please keep your eyes open and stay still."
+                    'instructions': "+" # fixation cross
                 }]
                 self._send_presentation_plan(plan, block_id)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
                 self.logger.info(f"Started rest block (block_id={block_id}), min {min_rest}s.")
     
-            elif task_name:
+            elif block_type == 'task':
                 self.logger.info(f"Task: {task_name}")
                 try:
                     metadata = self._get_task_file_path(task_name)
@@ -119,10 +119,23 @@ class BlockManager:
                         self.error_handler.log_warning(f"Could not find task parameters for {task_name}")
                 except Exception as e:
                     self.error_handler.handle_error(e, "task presentation")
+            
+            else:
+                error_msg = f"Invalid block type '{block_type}' passed to BlockManager.start_new_block()."
+                self.error_handler.log_critical(ValueError(error_msg), "block start")
+                raise ValueError(error_msg)
     
             if duration is not None:
-                expected_TRs = int(np.ceil(duration / self.config.tr_in_seconds))
-                self.current_block.expected_volumes = expected_TRs
+                
+                if block_type == 'task':
+                
+                    expected_TRs = int(np.ceil(self.current_block.metadata["total_duration"] / self.config.tr_in_seconds))
+                    self.current_block.expected_volumes = expected_TRs
+                
+                else:
+                    expected_TRs = int(duration / self.config.tr_in_seconds)
+                    self.current_block.expected_volumes = expected_TRs
+                
                 self.logger.info(f"Expecting ~{expected_TRs} volumes for this {block_type} block (block_id={block_id}).")
     
             self.logger.info("=====================================")
@@ -226,7 +239,10 @@ class BlockManager:
                 f"Number of stimulus files ({len(stimulus_files)}) does not match number of stim durations ({len(stim_dur_sequence)})."
             )
         else:
-            plan.append({'type': 'rest', 'duration': 30.0, 'instructions': 'Please rest.'})
+            plan.append({'type': 'rest',
+                         'duration': 30.0,
+                         'instructions': 'Task Complete. Please rest until the next task.'
+                         })
     
         # Done marker
         plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
@@ -304,13 +320,19 @@ class BlockManager:
                 if stat == 'completed':
                     self.logger.info("PresentationManager reported completed presentation.")
                     presentation_done = True
+                    
+                # Playback failure (abort block)
+                elif stat == "audio_failed":
+                    self.logger.error(f"PresentationManager reported audio failure: {status.get('error')}")
+                    
+                    presentation_done = True
                 elif stat == 'failed':
                     self.logger.error("PresentationManager reported failed presentation.")
                     presentation_done = True
                 elif stat == 'quit_requested':
                     self.logger.info("Quit requested during presentation.")
                     presentation_done = True
-                elif stat == 'spacebar_pressed':
+                elif stat == 'button_pressed':
                     self.logger.info("Button pressed during presentation.")
                 elif stat == 'running':
                     pass
@@ -358,11 +380,7 @@ class BlockManager:
         """Get all data points from current block."""
         try:
             if self.current_block and self.current_block.data_points:
-                if self.config.modality.lower() == 'eeg':
-                    concatenated = np.concatenate([dp.data for dp in self.current_block.data_points], axis=1)
-                    return concatenated.T
-                else:
-                    return np.stack([dp.data for dp in self.current_block.data_points])
+                return np.stack([dp.data for dp in self.current_block.data_points])
             return None
         except Exception as e:
             self.error_handler.handle_error(e, "block data retrieval")

@@ -86,8 +86,9 @@ class ExperimentResult:
 class ExperimentManager:
     """Manages experiment folder creation, organization, and data saving."""
     
-    def __init__(self, base_dir: str):
+    def __init__(self, base_dir: str, verbosity: str = "info"):
         self.base_dir = base_dir
+        self.verbosity = verbosity.lower()
         self.experiment_timestamp = None
         self.experiment_folder = None
         self.logs_folder = None
@@ -155,7 +156,11 @@ class ExperimentManager:
         
     def setup_logging_for_component(self, component_name: str, add_console_handler: bool = True) -> Any:
         """Set up logging for a specific component using the experiment's timestamped logs folder."""
-        return LoggerSetup.setup_logger(self.logs_folder, component_name, add_console_handler)
+        return LoggerSetup.setup_logger(
+            self.logs_folder,
+            component_name,
+            add_console_handler,
+            verbosity=self.verbosity)
         
     def get_experiment_id(self) -> str:
         """Get the experiment ID (timestamp)."""

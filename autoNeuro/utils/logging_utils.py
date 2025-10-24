@@ -37,7 +37,7 @@ class LoggerSetup:
         os.makedirs(cls._central_logs_dir, exist_ok=True)
 
     @staticmethod
-    def setup_logger(base_dir: str, logger_name: str, add_console_handler: bool = True) -> logging.Logger:
+    def setup_logger(base_dir: str, logger_name: str, add_console_handler: bool = True, verbosity: str = "info") -> logging.Logger:
         """
         Set up a logger with both file and console handlers.
         This should only be called by ExperimentManager.
@@ -64,24 +64,40 @@ class LoggerSetup:
         file_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
         file_handler.setFormatter(file_formatter)
         logger.addHandler(file_handler)
+        
+        console_handler = logging.StreamHandler()
+
+        # Convert string verbosity to logging level
+        level_map = {
+            "debug": logging.DEBUG,
+            "info": logging.INFO,
+            "warning": logging.WARNING,
+            "error": logging.ERROR,
+            "critical": logging.CRITICAL
+        }
+        verbosity_level = level_map.get(verbosity.lower(), logging.INFO)
 
         # Add console handler
-        if add_console_handler:
-            console_handler = logging.StreamHandler()
-            if logger_name in ['MainApplication', 'Pipeline']:
-                console_handler.setLevel(logging.INFO)
-            elif logger_name in ['DataDebug', 'AgentDecisions']:
-                console_handler.setLevel(logging.WARNING)
-            elif logger_name in ['TaskManager', 'Startup']:
-                console_handler.setLevel(logging.INFO)
-            elif logger_name == 'BlockManager':
-                console_handler.setLevel(logging.DEBUG)
-            else:
-                console_handler.setLevel(logging.WARNING)
+        # Set verbosity level per component
+        if logger_name in ['MainApplication', 'Pipeline']:
+            console_handler.setLevel(verbosity_level)
+        elif logger_name in ['DataDebug']:
+            console_handler.setLevel(max(verbosity_level, logging.WARNING))
+        elif logger_name in ['AgentDecisions', 'MetricsCalculator', 'BayesianOptimiser']:
+            console_handler.setLevel(verbosity_level)
+        elif logger_name in ['TaskManager', 'Startup']:
+            console_handler.setLevel(verbosity_level)
+        elif logger_name == 'BlockManager':
+            console_handler.setLevel(logging.DEBUG if verbosity_level <= logging.DEBUG else verbosity_level)
+        else:
+            console_handler.setLevel(verbosity_level)
 
-            console_formatter = CarriageReturnFormatter('%(levelname)s: %(message)s')
-            console_handler.setFormatter(console_formatter)
-            logger.addHandler(console_handler)
+            console_handler.setLevel(verbosity_level)
+    
+        console_formatter = CarriageReturnFormatter('%(levelname)s: %(message)s')
+        console_handler.setFormatter(console_formatter)
+        logger.addHandler(console_handler)
+
 
         logger.propagate = False  # avoid duplicate logs if root logger is configured
         return logger

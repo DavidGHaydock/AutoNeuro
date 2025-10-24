@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bayesian Optimizer Module.
+Bayesian Optimiser Module.
 Pure Bayesian optimization logic for task selection.
 """
 
@@ -8,13 +8,13 @@ import random
 import warnings
 from typing import Dict, Any, List, Optional
 import numpy as np
-import logging
 from dataclasses import dataclass
 from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import Matern, RBF, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from scipy.stats import norm
 from scipy.optimize import minimize
+import logging
 
 from utils.error_handling import ErrorHandler
 
@@ -27,21 +27,41 @@ class TaskResult:
     experiment_params: Dict[str, float]
     bo_info: Optional[Dict[str, Any]] = None
 
-class BayesianOptimizer:
+class BayesianOptimiser:
     """
-    Pure Bayesian optimization for task selection.
-    Uses Matern kernel and proper acquisition function optimization.
+    Pure Bayesian optimisation for task selection.
+    Uses Matern kernel and proper acquisition function optimisation.
     """
     
-    def __init__(self, task_space: Dict[str, Any], logger=None, experiment_manager=None, config=None):
-        self.task_space = task_space
+    def __init__(self, task_space_dict: Dict[str, Any], experiment_manager=None, config=None):
+        
+        # task space
+        self.task_space = task_space_dict
+        
+        if "tasks" not in self.task_space or not isinstance(self.task_space["tasks"], list):
+            raise ValueError("task_space must contain a list of tasks under key 'tasks'")
+        
+        if "dimensions" not in self.task_space or not isinstance(self.task_space["dimensions"], list):
+            raise ValueError("task_space must define a list of 'dimensions'")
+        
+        if "dimension_labels" not in self.task_space or not isinstance(self.task_space["dimension_labels"], dict):
+            raise ValueError("task_space must define a dict of 'dimension_labels'")
+        
+        # Preserve the correct order of dimensions
+        dimension_order = self.task_space["dimensions"]
+        
+        # Map to their semantic labels in order
+        self.experiment_axes = [self.task_space["dimension_labels"][dim] for dim in dimension_order]
+        
+        # logging init
         if experiment_manager is not None:
-            self.logger = experiment_manager.setup_logging_for_component("BayesianOptimizer")
-        elif logger is not None:
-            self.logger = logger
+            self.logger = experiment_manager.setup_logging_for_component("BayesianOptimiser")
+
         else:
-            raise ValueError("BayesianOptimizer requires a logger or experiment_manager.")
+            raise ValueError("BayesianOptimiser requires a logger or experiment_manager.")
         self.error_handler = ErrorHandler(self.logger)
+        
+        self.logger.info(f"Using experiment axes: {self.experiment_axes}")
         
         # Performance history
         self.task_history: List[TaskResult] = []
@@ -51,10 +71,11 @@ class BayesianOptimizer:
         self.scaler = StandardScaler()
         
         # Load configuration
-        if config is None or not hasattr(config, 'bayesian_optimization') or config.bayesian_optimization is None:
-            raise ValueError("bayesian_optimization configuration is required in config")
+        if config is None or not hasattr(config, 'bayesian_optimisation') or config.bayesian_optimisation is None:
+            raise ValueError("bayesian_optimisation configuration is required in config")
         
-        bo_config = config.bayesian_optimization
+        # get optimiser settings
+        bo_config = config.bayesian_optimisation
         
         # Parameters from config (no fallbacks)
         self.min_samples_for_gp = bo_config['min_samples_for_gp']
@@ -78,12 +99,6 @@ class BayesianOptimizer:
         # (Previous: 1e-2 to 50.0 was too wide, calculated bounds 0.3-0.6 might be too restrictive)
         self.kernel_length_scale_bounds = (0.1, 1.0)  # Conservative bounds for 3D task space
         
-        # Get experiment axes from config
-        if not hasattr(config, 'experiment_axes') or not config.experiment_axes:
-            raise ValueError("experiment_axes must be defined in config")
-        self.experiment_axes = config.experiment_axes
-        self.logger.info(f"Using experiment axes: {self.experiment_axes}")
-        
         # Task space analysis
         self._analyse_task_space()
         
@@ -96,9 +111,11 @@ class BayesianOptimizer:
         if not self.dimensions:
             raise ValueError("Task space must have 'dimensions' defined")
         
+        if not self.task_space or 'tasks' not in self.task_space:
+            raise ValueError("Invalid task space structure")
+    
+        self.dimensions = self.task_space.get('dimensions', [])
         self.tasks = self.task_space['tasks']
-        if not self.tasks:
-            raise ValueError("Task space must have 'tasks' defined")
         
         # Extract dimension values
         self.dimension_values = {}
@@ -110,14 +127,14 @@ class BayesianOptimizer:
             self.dimension_values[dim] = sorted(list(values))
 
         
-        # Create bounds for optimization (continuous space)
+        # Create bounds for optimisation (continuous space)
         self.bounds = np.array([
             [min(values), max(values)] for values in self.dimension_values.values()
         ])
         
         self.logger.info(f"Task space dimensions: {self.dimensions}")
         self.logger.info(f"Dimension values: {self.dimension_values}")
-        self.logger.info(f"Optimization bounds: {self.bounds}")
+        self.logger.info(f"Optimisation bounds: {self.bounds}")
     
     def add_observation(self, task_id: str, metric: float, timestamp: float, bo_info: Optional[Dict[str, Any]] = None):
         """Add a task result to the history and retrain GP if needed."""
@@ -485,12 +502,35 @@ class BayesianOptimizer:
             return None
 
 
-# Global Bayesian agent instance
+# -------------------------------------------------------------
+# Global Bayesian agent interface
+# -------------------------------------------------------------
 _bayesian_agent = None
 
-def get_bayesian_agent(task_space: Dict[str, Any], logger: logging.Logger, experiment_manager=None, config=None):
-    """Get or create the global Bayesian agent instance."""
+
+def init_bayesian_agent(task_space: Dict[str, Any],
+                        experiment_manager=None,
+                        config=None):
+    """Initialise the global Bayesian agent (overwrite if it already exists)."""
+    global _bayesian_agent
+    _bayesian_agent = BayesianOptimiser(
+        task_space_dict=task_space,
+        experiment_manager=experiment_manager,
+        config=config
+    )
+    return _bayesian_agent
+
+
+def get_bayesian_agent(task_space: Dict[str, Any],
+                       config=None,
+                       experiment_manager=None):
+    """Return the global Bayesian agent instance, creating it if necessary."""
     global _bayesian_agent
     if _bayesian_agent is None:
-        _bayesian_agent = BayesianOptimizer(task_space, logger=logger, experiment_manager=experiment_manager, config=config)
+        _bayesian_agent = BayesianOptimiser(
+            task_space_dict=task_space,
+            experiment_manager=experiment_manager,
+            config=config
+        )
     return _bayesian_agent
+

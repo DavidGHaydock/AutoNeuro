@@ -263,7 +263,7 @@ class PresentationRenderer:
         elif state == 'done':
             return data.get('text', 'Task completed!') if data else 'Task completed!', 32
         elif state == 'playing_audio':
-            return data.get('text', 'Playing audio...\n\nPress 6 to respond') if data else 'Playing audio...\n\nPress 6 to respond', 28
+            return data.get('text', '+') if data else '+', 28
         else:
             return "Waiting...", 24
 
@@ -313,13 +313,11 @@ class AudioPlaybackManager:
            data, samplerate = sf.read(audio_stream, dtype='float32')
 
            for i in range(n_repeats):
-               sd.play(data, samplerate)
-               sd.wait()  # Block until playback finishes
-               self._send_feedback({
-                   'status': 'audio_played',
-                   'repeat_index': i + 1,
-                   'total_repeats': n_repeats
-               })
+            sd.play(data, samplerate)
+            sd.wait()  # Blocking until playback finishes
+
+            # ✅ Explicitly tell the parent process the task is complete
+            self._send_feedback({'status': 'completed'})
 
        except Exception as e:
            self._send_feedback({'status': 'audio_failed', 'error': str(e)})

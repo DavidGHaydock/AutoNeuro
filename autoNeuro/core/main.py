@@ -97,7 +97,9 @@ class MainApplication:
         self.base_dir = config.base_dir
 
         # Initialise experiment manager first (sets up logging, IDs, etc.)
-        self.experiment_manager = ExperimentManager(self.base_dir)
+        self.experiment_manager = ExperimentManager(base_dir=self.base_dir,
+                                                    verbosity=config.verbosity
+                                                    )
 
         # Configure logger and error handler
         self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")

@@ -82,17 +82,6 @@ class TaskLoader:
             self.error_handler.handle_error(e, "available tasks retrieval")
             return []
 
-    def get_random_task(self) -> Optional[str]:
-        """Get a random task variant ID."""
-        try:
-            available_tasks = self.get_available_tasks()
-            if not available_tasks:
-                return None
-            return random.choice(available_tasks)
-        except Exception as e:
-            self.error_handler.handle_error(e, "random task selection")
-            return None
-
     def load_task(self, task_name: str) -> Optional[Dict[str, Any]]:
         """Load a random variant's metadata for a given task name."""
         try:
@@ -118,18 +107,21 @@ class TaskLoader:
             if not task_info:
                 self.logger.error(f"Task variant not found: {variant_id}")
                 return None
-
-            metadata_file = os.path.join(self.config.base_dir, 'tasks', task_info['path'], 'metadata.json')
-            if not os.path.exists(metadata_file):
+    
+            # Fix: use path directly, do not assume it starts with 'tasks/'
+            metadata_file = Path(self.config.base_dir) / "tasks" / task_info["path"] / "metadata.json"
+    
+            if not metadata_file.exists():
                 self.logger.error(f"Metadata file not found: {metadata_file}")
                 return None
-
-            with open(metadata_file, 'r') as f:
+    
+            with open(metadata_file, "r") as f:
                 return json.load(f)
-
+    
         except Exception as e:
             self.error_handler.handle_error(e, f"task metadata loading for {variant_id}")
             return None
+
 
     def _load_stimulus_files(self, metadata: Dict[str, Any]) -> Dict[str, Any]:
         """Load stimulus file paths based on task type."""
@@ -152,25 +144,29 @@ class TaskLoader:
             return {'type': metadata['type'], 'files': [], 'sequence': []}
 
     def get_task_statistics(self) -> Dict[str, Any]:
-        """Get statistics about available tasks using configurable experiment axes."""
+        """Get statistics about available tasks using dimension values."""
         try:
-            tasks = self.task_index.get('tasks', [])
-            stats = {'total_tasks': len(tasks)}
-
-            stats['by_type'] = {}
-            for task in tasks:
-                task_type = task.get('type', 'unknown')
-                stats['by_type'][task_type] = stats['by_type'].get(task_type, 0) + 1
-
-            experiment_axes = getattr(self.config, 'experiment_axes', [])
-            for axis in experiment_axes:
-                stats[f'by_{axis}'] = {}
-                for task in tasks:
-                    value = task.get(axis, 'unknown')
-                    stats[f'by_{axis}'][value] = stats[f'by_{axis}'].get(value, 0) + 1
-
+            tasks = self.task_index.get("tasks", [])
+            stats = {"total_tasks": len(tasks)}
+    
+            # Summarize how many unique task_ids there are
+            task_ids = {t["task_id"] for t in tasks}
+            stats["unique_task_ids"] = len(task_ids)
+    
+            # Compute counts per unique dimension value
+            dimension_counts = {}
+            for t in tasks:
+                dims = t.get("dimension_values", {})
+                for dim_name, dim_value in dims.items():
+                    dimension_counts.setdefault(dim_name, {})
+                    dimension_counts[dim_name][dim_value] = (
+                        dimension_counts[dim_name].get(dim_value, 0) + 1
+                    )
+            stats["by_dimension"] = dimension_counts
+    
             return stats
-
+    
         except Exception as e:
             self.error_handler.handle_error(e, "task statistics calculation")
             return {}
+    

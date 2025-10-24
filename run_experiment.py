@@ -21,7 +21,19 @@ sys.path.append(autoNeuro_dir)
 # Import and run the main application
 from core.main import run_script
 
+
 if __name__ == '__main__':
+    print("""
+          _    _ _______ ____  _   _ ______ _    _ _____   ____  
+    /\  | |  | |__   __/ __ \| \ | |  ____| |  | |  __ \ / __ \ 
+   /  \ | |  | |  | | | |  | |  \| | |__  | |  | | |__) | |  | |
+  / /\ \| |  | |  | | | |  | | . ` |  __| | |  | |  _  /| |  | |
+ / ____ \ |__| |  | | | |__| | |\  | |____| |__| | | \ \| |__| |
+/_/    \_\____/   |_|  \____/|_| \_|______|\____/|_|  \_\\____/ 
+                                                                
+                                                                
+                                                                 """)
+
     print("Starting Automatic Neuroscientist Experiment...")
     print(f"Working directory: {os.getcwd()}")
     print(f"AutoNeuro directory: {autoNeuro_dir}")
