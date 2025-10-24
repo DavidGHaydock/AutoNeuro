@@ -386,8 +386,8 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
         audio_manager = AudioPlaybackManager(send_feedback=send_feedback)
 
         # --- Key press handling ---
-        last_spacebar_time = [0]
-        spacebar_debounce_interval = 0.2
+        last_press_time = [0]
+        debounce_interval = 0.2
 
         @window.event
         def on_draw():
@@ -402,22 +402,55 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
             """
             Handle keypress events:
             - Q: Quit experiment
-            - config.keypress_code: Register a button press (debounced)
+            - config.keypress_code: Register a button press (debounced + logged)
             - All others: forward event upstream
             """
             now = time.time()
             if symbol == key.Q:
                 status_conn.send({'status': 'quit_requested'})
                 pyglet.app.exit()
+        
             elif symbol == config.keypress_code:
                 # Debounce to avoid duplicate rapid presses
-                if now - last_spacebar_time[0] < spacebar_debounce_interval:
+                if now - last_press_time[0] < debounce_interval:
                     return
-                last_spacebar_time[0] = now
-                status_conn.send({'status': 'button_pressed'})
+                last_press_time[0] = now
+        
+                # --- Log and send behaviourally relevant info ---
+                if executor.plan_start_time is not None:
+                    rel_time = now - executor.plan_start_time
+                else:
+                    rel_time = 0.0
+        
+                current_idx = executor.current_index
+                current_event = (
+                    executor.presentation_plan[current_idx]
+                    if executor.presentation_plan and current_idx < len(executor.presentation_plan)
+                    else None
+                )
+                stim_label = (
+                    current_event.get("word") or
+                    current_event.get("stimulus_item") or
+                    current_event.get("type", "unknown")
+                    if current_event else "unknown"
+                )
+        
+                # Log relative time and stimulus info to PresentationManager log
+                logger.info(f"[PRES] 🎯 Button pressed at {rel_time:.3f}s (stimulus={stim_label}, idx={current_idx})")
+        
+                # Send message upstream to main process
+                status_conn.send({
+                    'status': 'button_pressed',
+                    'timestamp': now,
+                    'relative_time': rel_time,
+                    'stimulus_index': current_idx,
+                    'stimulus_label': stim_label
+                })
+        
             else:
                 status_conn.send({'status': 'key_press', 'symbol': symbol, 'modifiers': modifiers})
-
+    
+    
         # --- Command processing from main process ---
         def process_commands(dt):
             """
