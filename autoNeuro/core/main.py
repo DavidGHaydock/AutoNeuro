@@ -23,13 +23,18 @@ warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 
 warnings.filterwarnings("ignore", message=".*alltrue.*")
 warnings.filterwarnings("ignore", message=".*t of last frame.*")
 
+def plain_warning_handler(message, category, filename, lineno, file=None, line=None):
+    print(f"{category.__name__}: {message} (from {filename}:{lineno})")
+
+warnings.showwarning = plain_warning_handler
+
+_original_showwarning = warnings.showwarning
+
 def warning_handler(message, category, filename, lineno, file=None, line=None):
-    if hasattr(warning_handler, 'logger'):
+    if hasattr(warning_handler, 'logger') and warning_handler.logger is not None:
         warning_handler.logger.warning(f"{category.__name__}: {message}")
     else:
-        warnings.showwarning(message, category, filename, lineno, file, line)
-
-warnings.showwarning = warning_handler
+        _original_showwarning(message, category, filename, lineno, file, line)
 
 # ---------------------------------------------------------------------
 # Add project root to sys.path for absolute imports
@@ -43,7 +48,6 @@ sys.path.append(project_root)
 # ---------------------------------------------------------------------
 from core.config import config
 from core.pipeline import Pipeline
-from processing.acquisition import get_base_directory
 from utils.error_handling import ErrorHandler
 from utils.experiment_manager import ExperimentManager
 
@@ -90,15 +94,17 @@ class MainApplication:
     def __init__(self):
         """Initialize core components and logging."""
         # Determine base directory for experiment data/output
-        self.base_dir = get_base_directory()
+        self.base_dir = config.base_dir
 
         # Initialise experiment manager first (sets up logging, IDs, etc.)
-        self.experiment_manager = ExperimentManager(self.base_dir)
+        self.experiment_manager = ExperimentManager(base_dir=self.base_dir,
+                                                    verbosity=config.verbosity
+                                                    )
 
         # Configure logger and error handler
         self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")
         self.error_handler = ErrorHandler(self.logger)
-
+        
         self.pipeline = None
 
         self.logger.info("MainApplication initialized")
@@ -166,14 +172,14 @@ class MainApplication:
                 self.logger.error("Initialisation failed. Exiting...")
                 return
 
-            # Get the initial MRI volume and initialise the pipeline state
-            initial_volume = self.pipeline.initialise()
-            if initial_volume is None:
-                raise ValueError("Failed to retrieve initial volume")
+            # Initialise pipeline (no longer expect initial volume here)
+            init_success = self.pipeline.initialise()
+            if not init_success:
+                raise ValueError("Pipeline initialisation failed")
 
             # Log the initialisation time if available
             if hasattr(self.pipeline, "init_time") and self.pipeline.init_time is not None:
-                self.logger.info(f"Initial volume processed at: {self.pipeline.init_time:.3f}s")
+                self.logger.info(f"Pipeline initialised at: {self.pipeline.init_time:.3f}s")
 
             # Inform the user that the experiment is live
             print("\n" + "=" * 50)

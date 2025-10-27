@@ -8,6 +8,11 @@ Handles all core metric calculations for the pipeline, including:
 
 from typing import List
 import numpy as np
+import time
+from pathlib import Path
+
+from core.data_structures import Block
+
 from utils.error_handling import ErrorHandler
 
 
@@ -27,29 +32,49 @@ class MetricsCalculator:
         self.metric_history: List[float] = []
         self.threshold_history: List[float] = []
 
-    def compute_target_metric(self, data: np.ndarray) -> float:
+    def compute_target_metric(self, block: Block) -> float:
         """Compute the primary target metric specified by config.target_metric."""
         try:
+            data = np.squeeze(np.stack([dp.data for dp in block.data_points]))
+            metadata = getattr(block, "metadata", None)
 
             if data is None or data.size == 0: 
                 self.logger.error("Cannot compute metric on empty data, returning NaN.")
                 return np.nan 
             
-            metric = None
             metric_func_name = self.config.target_metric
+            
+            start_time = time.time()
+            
+            # Optional: load design matrix if metadata present
+            design_matrix = None
+            if metadata and "hrf_convolved_design" in metadata:
+                try:
+                    design_path = Path("tasks", metadata["hrf_convolved_design"])
+                        
+                    # load the design matrix
+                    design_matrix = np.load(design_path)
+                    
+                    self.logger.debug(f"Loaded design matrix from: {design_path}")
+                except Exception as e:
+                    self.logger.warning(f"Could not load design matrix: {e}")
 
-            if metric_func_name == 'mean_bold':
-                metric = self.compute_mean_bold(data)
+            if metric_func_name == 'two_regions_glm_diff':
+                metric = self._two_regions_glm_diff(data, design_matrix)
             elif metric_func_name == 'von_neumann_entropy':
                  metric = self.compute_von_neumann_entropy(data)
             else:
                 raise ValueError(f"Unknown target_metric: {metric_func_name}")
 
+            duration = time.time() - start_time  # ⏱️ END BENCHMARK
+
             # Store metric in history
             self.metric_history.append(metric)
-
+    
             if self.logger:
-                self.logger.debug(f"Computed {metric_func_name}: {metric:.3f}")
+                self.logger.info(
+                    f"📊 Metric '{metric_func_name}' computed in {duration:.3f}s | value={metric:.4f}"
+                )
 
             return metric
 
@@ -60,47 +85,55 @@ class MetricsCalculator:
 # -------------------------------------------------------------
 # METRIC FUNCTIONS (Add or change these to add new metrics
 # - specify changes in the elif train in "compute_target_metric" above)
+# ensure that the output of your metric function is always a single float value
 # -------------------------------------------------------------
 
-    def compute_mean_bold(self, data: np.ndarray) -> float:
-        """Compute mean BOLD signal using custom Neurosynth masks."""
+    def _two_regions_glm_diff(self, data: np.ndarray, design_matrix: np.ndarray | None = None) -> float:
+        """
+        Compute task-related difference between two regions using a simple GLM.
+    
+        - Takes the time series from two regions (columns).
+        - Computes percent signal change.
+        - Regresses their difference against the task HRF regressor (if available).
+        Returns the beta weight for the task regressor.
+        """
         try:
+            
             if np.isnan(data).any():
                 if self.logger:
                     self.logger.warning("NaN values detected in BOLD data")
                 data = np.nan_to_num(data, nan=0.0)
             
-            # Check if we have custom mask data (2 features) or Schaefer data (200 features)
+            # make sure we have the 2 parcels
             if data.shape[1] == 2:
-                # Custom mask data: [auditory_mean, visual_mean] for each timepoint
-                auditory_means = data[:, 0]  # All auditory means across time
-                visual_means = data[:, 1]    # All visual means across time
-                
-                # Calculate mean across time for each region
-                audio_mean_value = np.mean(auditory_means)
-                vis_mean_value = np.mean(visual_means)
-                
-                if self.logger:
-                    self.logger.debug(f"Custom mask BOLD: auditory_mean={audio_mean_value:.3f}, visual_mean={vis_mean_value:.3f}")
-            else:
-                # Fallback to Schaefer regions (original behavior)
-                auditory_regions = [20, 21, 123, 124]
-                visual_regions = [1, 2, 102, 103]
-                
-                audio_region_data = data[:, auditory_regions]
-                audio_mean_value = np.mean(audio_region_data)
-                vis_region_data = data[:, visual_regions]
-                vis_mean_value = np.mean(vis_region_data)
-                
-                if self.logger:
-                    self.logger.debug(f"Schaefer BOLD: auditory_regions={auditory_regions}, visual_regions={visual_regions}")
 
-            mean_value = (audio_mean_value - vis_mean_value)
-            return mean_value
+                region_a = data[:, 0]
+                region_b = data[:, 1]
+                
+            # 1. Convert each to % signal change to reduce TSNR
+            region_a_rel = (region_a - np.mean(region_a)) / np.mean(region_a)
+            region_b_rel = (region_b - np.mean(region_b)) / np.mean(region_b)
             
+            # 2. Compute the difference signal (contrast)
+            diff_signal = region_a_rel - region_b_rel
+                
+            if design_matrix is None:
+                 self.logger.warning("No design matrix provided; using constant-only model.")
+                 task_reg = np.zeros_like(diff_signal)
+            else:
+                 task_reg = design_matrix[:, 0] if design_matrix.ndim == 2 else design_matrix
+
+            # design matrix 
+            X = np.column_stack([np.ones_like(task_reg), task_reg])
+            # apply linear regression, isolate the first regressor - the stimulus
+            betas, *_ = np.linalg.lstsq(X, diff_signal, rcond=None)
+            beta_task = betas[1] # second coefficient corresponds to task regressor
+            
+            return beta_task
+        
         except Exception as e:
-            self.error_handler.handle_error(e, "mean BOLD computation")
-            raise
+            self.error_handler.handle_error(e, "two-region GLM difference")
+            return np.nan
 
 
     def compute_von_neumann_entropy(self, data: np.ndarray) -> float:

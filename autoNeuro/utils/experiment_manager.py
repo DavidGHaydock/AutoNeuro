@@ -20,8 +20,10 @@ from datetime import datetime
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass, asdict
 import numpy as np
+import atexit
 
-from .logging_utils import LoggerSetup
+from .logging_utils import LoggerSetup, start_queue_listener, stop_queue_listener
+
 
 
 @dataclass
@@ -84,8 +86,9 @@ class ExperimentResult:
 class ExperimentManager:
     """Manages experiment folder creation, organization, and data saving."""
     
-    def __init__(self, base_dir: str):
+    def __init__(self, base_dir: str, verbosity: str = "info"):
         self.base_dir = base_dir
+        self.verbosity = verbosity.lower()
         self.experiment_timestamp = None
         self.experiment_folder = None
         self.logs_folder = None
@@ -103,11 +106,17 @@ class ExperimentManager:
         # Set up logger for this experiment
         self.logger = self._setup_experiment_logger()
         
+        # Start central QueueListener for child logs
+        self.log_queue = start_queue_listener(self.logger)
+        # ensure clean shutdown on exit
+        atexit.register(stop_queue_listener)
+        
         # Store experiment data
         self.blocks: List[BlockResult] = []
         self.experiment_start_time: Optional[float] = None
         self.experiment_end_time: Optional[float] = None
         self.config_summary: Dict[str, Any] = {}
+
         
     def _create_experiment_timestamp(self) -> None:
         """Create a timestamp string for this experiment."""
@@ -147,7 +156,11 @@ class ExperimentManager:
         
     def setup_logging_for_component(self, component_name: str, add_console_handler: bool = True) -> Any:
         """Set up logging for a specific component using the experiment's timestamped logs folder."""
-        return LoggerSetup.setup_logger(self.logs_folder, component_name, add_console_handler)
+        return LoggerSetup.setup_logger(
+            self.logs_folder,
+            component_name,
+            add_console_handler,
+            verbosity=self.verbosity)
         
     def get_experiment_id(self) -> str:
         """Get the experiment ID (timestamp)."""
@@ -347,6 +360,7 @@ class ExperimentManager:
                 json.dump(asdict(experiment_result), f, indent=2, default=str)
             
             self.logger.info(f"Saved experiment summary: {filepath}")
+            
             return filepath
             
         except Exception as e:

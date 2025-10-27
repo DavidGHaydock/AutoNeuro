@@ -11,11 +11,12 @@ import glob
 import numpy as np
 import ants
 from typing import Tuple
-from utils.error_handling import ErrorHandler
 import nibabel as nib
 from nilearn import plotting
 from nilearn.masking import compute_epi_mask
 import scipy.ndimage as ndi
+
+from utils.error_handling import ErrorHandler
 
 
 class Preprocessor:
@@ -47,15 +48,14 @@ class Preprocessor:
 
 
 class FMRIProcessor(Preprocessor):
+    
     def __init__(self, logger=None):
         super().__init__(logger)
-        # self.parcel_brain_mask_native = None  # Remove instance state; use preproc_state dict instead
 
     # -------------------------------------------------------------------------
     # INITIALISATION (first volume)
     # -------------------------------------------------------------------------
-    def initialise(self, brain: np.ndarray, base_dir: str, 
-                   mask_img_name=None, stand_img_name=None, experiment_folder=None) -> Tuple[np.ndarray, dict]:
+    def initialise(self, brain: np.ndarray, base_dir: str, experiment_folder=None) -> Tuple[np.ndarray, dict]:
         """
         Initialises fMRI preprocessing:
           - Registers standard mask into native space.
@@ -77,12 +77,19 @@ class FMRIProcessor(Preprocessor):
             
             # Save the native reference for clarity/QA
             ants.image_write(epi_first_vol, os.path.join(debug_dir, "native_first_vol.nii.gz"))
+            
+            
+            mask_image_directory = os.path.join(base_dir, 'Data', 'mask')
+            self.mask_img_name = self._folder_image_checker(mask_image_directory)
+            
+            stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
+            self.stand_img_name = self._folder_image_checker(stand_image_directory)
 
             # ----------------------------------------------------------------
             # 1. Skull-strip the first volume
             # ----------------------------------------------------------------
             self._log_info("Skull stripping first EPI volume...")
-            brain_mask_np = self.quick_skull_strip(brain)
+            brain_mask_np = self._quick_skull_strip(brain)
             brain_mask_img = ants.from_numpy(brain_mask_np,
                                              spacing=epi_first_vol.spacing,
                                              direction=epi_first_vol.direction)
@@ -95,11 +102,11 @@ class FMRIProcessor(Preprocessor):
             # ----------------------------------------------------------------
             # 2. Register standard parcel mask into native skull stripped space
             # ----------------------------------------------------------------
-            parcel_in_native, img_vol = self.initialise_mask_in_native_space(
+            parcel_in_native, img_vol = self._initialise_mask_in_native_space(
                 base_directory=base_dir,
                 brain=stripped_native.numpy(),
-                mask_name=mask_img_name,
-                standard_name=stand_img_name,
+                mask_name=self.mask_img_name,
+                standard_name=self.stand_img_name,
                 save_dir=debug_dir
             )
 
@@ -132,26 +139,28 @@ class FMRIProcessor(Preprocessor):
             display.savefig(png_path)
             display.close()
             self._log_info(f"Saved mask overlay PNG: {png_path}")
-
+            
+            # Register to standard space for ROI extraction
+            standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
+            native_to_standard_reg = self._register_and_align_image(stripped_native.numpy(), standard_img, init_flag=1)
+            
+            # detect the mask type
+            self.mask_type = self._detect_mask_type(parcel_brain_native_img)
+            
             # Save all necessary state for subsequent volumes
             preproc_state = {
                 "native_space_ref": stripped_native,
                 "parcel_brain_mask_native": parcel_brain_native_img,
-                "mask_img_name": mask_img_name,
-                "stand_img_name": stand_img_name,
-                "native_to_standard_transform": None  # will be set below
+                "mask_img_name": self.mask_img_name,
+                "mask_type":self.mask_type,
+                "stand_img_name": self.stand_img_name,
+                "native_to_standard_transform": native_to_standard_reg
             }
-
-            # Register to standard space for ROI extraction
-            stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
-            if not stand_img_name:
-                stand_img_name = self.folder_image_checker(stand_image_directory)
-            standard_img = ants.image_read(os.path.join(stand_image_directory, stand_img_name))
-            native_to_standard_reg = self.register_and_align_image(stripped_native.numpy(), standard_img, init_flag=1)
-            preproc_state["native_to_standard_transform"] = native_to_standard_reg['invtransforms']
-
+            
+            masked_img_vol = self._apply_mask(img_vol, preproc_state)
+            
             self._log_info("fMRI preprocessing initialised successfully")
-            return img_vol, preproc_state
+            return masked_img_vol, preproc_state
         except Exception as e:
             self.error_handler.log_critical(e, "fMRI initialisation")
             raise
@@ -163,45 +172,32 @@ class FMRIProcessor(Preprocessor):
         """
         Preprocess subsequent volumes:
           - Registers new volume to native space.
-          - Applies precomputed parcel+brain mask.
-        Args:
-            raw_data: new incoming volume as np.ndarray
-            preproc_state: dict with keys 'native_space_ref', 'parcel_brain_mask_native', etc.
-        Returns:
-            Masked volume as np.ndarray
+          - Applies mask.
         """
         try:
             self._log_debug("Starting fMRI preprocessing...")
-
+    
             native_space_ref = preproc_state["native_space_ref"]
-            parcel_brain_mask_native = preproc_state["parcel_brain_mask_native"]
-
-            # ----------------------------------------------------------------
-            # 1. Register and align new volume to initial volume
-            # ----------------------------------------------------------------
-            registration = self.register_and_align_image(
-                raw_data, native_space_ref, init_flag=0
-            )
-            moving = ants.from_numpy(
-                raw_data,
-                spacing=native_space_ref.spacing,
-                direction=native_space_ref.direction
-            )
+    
+            # 1. Register incoming volume to native space
+            registration = self._register_and_align_image(raw_data, native_space_ref, init_flag=0)
+            
+            moving = ants.from_numpy(raw_data, spacing=native_space_ref.spacing, direction=native_space_ref.direction)
+            
             vol_in_native = ants.apply_transforms(
                 fixed=native_space_ref,
                 moving=moving,
                 transformlist=registration['invtransforms'],
                 interpolator='nearestNeighbor'
             )
+            vol_registered = vol_in_native.numpy()
 
-            # ----------------------------------------------------------------
-            # 2. Apply the brain mask to this volume
-            # ----------------------------------------------------------------
-            masked_vol = vol_in_native.numpy() * (parcel_brain_mask_native.numpy() > 0)
-            
+            # 4. Apply mask and return final volume
+            masked_vol = self._apply_mask(vol_registered, preproc_state)
             self._log_debug("fMRI preprocessing completed successfully")
+    
             return masked_vol
-
+    
         except Exception as e:
             self.error_handler.handle_error(e, "fMRI preprocessing")
             raise
@@ -209,7 +205,7 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # REGISTRATION
     # -------------------------------------------------------------------------
-    def register_and_align_image(self, data_received: np.ndarray, fixed_bold: ants.ANTsImage, init_flag: bool) -> dict:
+    def _register_and_align_image(self, data_received: np.ndarray, fixed_bold: ants.ANTsImage, init_flag: bool) -> dict:
         """
         Register and align an image using ANTs.
         Uses a more intensive registration for the initial volume.
@@ -230,7 +226,7 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # SKULL STRIPPING
     # -------------------------------------------------------------------------
-    def quick_skull_strip(self, volume: np.ndarray) -> np.ndarray:
+    def _quick_skull_strip(self, volume: np.ndarray) -> np.ndarray:
         
         self._log_info("Performing skull stripping with nilearn.compute_epi_mask...")
     
@@ -249,33 +245,40 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # MASK APPLICATION
     # -------------------------------------------------------------------------
-    def apply_mask(self, volume_in: np.ndarray, mask_image: ants.ANTsImage) -> np.ndarray:
+    def _apply_mask(self, volume_in: np.ndarray, preproc_state: dict) -> np.ndarray:
         """
         Apply a mask to the volume.
         Supports both binary masks and parcellation masks.
+        Always returns the mask as a flattened 1D array, 
+        either voxels or parcels depending on the mask type.
         """
         try:
             in_flattened = volume_in.flatten().reshape(-1, 1)
-            mask_as_array = mask_image.numpy()
+            mask = preproc_state["parcel_brain_mask_native"]
+            mask_as_array = mask.numpy()
             mask_flattened = mask_as_array.flatten().reshape(-1, 1)
-            mask_parcel_ids = np.unique(mask_flattened)[1:]  # Skip background (assumed 0)
 
-            if len(mask_parcel_ids) == 1:
+            if preproc_state["mask_type"] == 'roi':
                 binary_indexes = np.where(mask_flattened == 1)[0]
-                masked_in_volume = in_flattened[binary_indexes]
-            elif len(mask_parcel_ids) > 1:
-                parcel_ids_indexes = [np.where(mask_flattened == mask_id)[0] for mask_id in mask_parcel_ids]
-                parcel_averages = [np.mean(in_flattened[parcel_idx]) for parcel_idx in parcel_ids_indexes]
-                masked_in_volume = np.array(parcel_averages)
+                masked_volume_flat = in_flattened[binary_indexes]
+            elif preproc_state["mask_type"] == 'parcellation':
+                unique_labels = np.unique(mask_flattened[mask_flattened > 0])
+            
+                # return mean per parcel
+                masked_values = []
+                for label in unique_labels:
+                    parcel_values = in_flattened[mask_flattened == label]
+                    masked_values.append(parcel_values.mean())
+                masked_volume_flat = np.array(masked_values).reshape(-1, 1)
             else:
                 self._log_warning("No valid mask found, using unmasked volume")
-                masked_in_volume = in_flattened
-            return masked_in_volume
+                masked_volume_flat = in_flattened
+            return masked_volume_flat
         except Exception as e:
             self.error_handler.handle_error(e, "mask application")
             raise
 
-    def extract_roi_means(self, volume_in, roi_masks, preproc_state):
+    def _extract_roi_means(self, volume_in, roi_masks, preproc_state):
         """
         Extract mean signal from one or more ROI masks.
         """
@@ -295,7 +298,7 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # PARCEL/ROI MASK INITIALISATION (standard → native)
     # -------------------------------------------------------------------------
-    def initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, standard_name: str, save_dir: str) -> Tuple[ants.ANTsImage, np.ndarray]:
+    def _initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, standard_name: str, save_dir: str) -> Tuple[ants.ANTsImage, np.ndarray]:
         """
         Register standard space image and mask into native EPI space.
         Returns the warped mask and the first volume as an ANTs image.
@@ -303,21 +306,17 @@ class FMRIProcessor(Preprocessor):
         try:
             self._log_info("Initialising mask in native space...")
 
-            # Load standard image
-            stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
-            if not standard_name:
-                standard_name = self.folder_image_checker(stand_image_directory)
-            standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
-
             # Load mask image
             mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
-            if not mask_name:
-                mask_name = self.folder_image_checker(mask_image_directory)
-            mask_img = ants.image_read(os.path.join(mask_image_directory, mask_name))
-
+            mask_img = ants.image_read(os.path.join(mask_image_directory, self.mask_img_name))
+            
+            # load standard image
+            stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
+            standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
+            
             # Register to native space
             initial_volume = ants.from_numpy(brain, direction=standard_img.direction, spacing=standard_img.spacing)
-            native_to_standard_reg = self.register_and_align_image(brain, standard_img, init_flag=1)
+            native_to_standard_reg = self._register_and_align_image(brain, standard_img, init_flag=1)
             maskWarped = ants.apply_transforms(
                 fixed=initial_volume,
                 moving=mask_img,
@@ -354,24 +353,44 @@ class FMRIProcessor(Preprocessor):
             self.error_handler.handle_error(e, "mask initialization")
             raise
 
+    def _detect_mask_type(self, mask_img):
+        """
+        Determine if an ANTs image mask is a binary ROI mask or a parcellation mask.
+        Returns 'roi' or 'parcellation'.
+        """
+    
+        data = mask_img.numpy()
+        unique_vals = np.unique(data[data > 0])  # ignore zeros
+        self._log_info(f"Mask unique nonzero values: {unique_vals}")
+    
+        if len(unique_vals) == 1:
+            return "roi"
+        else:
+            return "parcellation"
+
     # -------------------------------------------------------------------------
     # UTILS
     # -------------------------------------------------------------------------
-    def folder_image_checker(self, folder_path: str) -> str:
+    def _folder_image_checker(self, folder_path: str) -> str:
         """
-        Checks that exactly one image file exists in the folder and returns its filename.
+        Checks that exactly one image file exists in the folder and returns its filename (not full path).
         """
         try:
             image_extensions = ['.nii', '.nii.gz', '.nrrd', '.mgz', '.mha', '.mhd', '.dcm']
             image_files = []
             for ext in image_extensions:
                 image_files.extend(glob.glob(os.path.join(folder_path, f'*{ext}')))
+            
             if len(image_files) == 0:
                 raise ValueError(f"No image files found in folder: {folder_path}")
             if len(image_files) > 1:
                 raise ValueError(f"Multiple image files found in folder: {folder_path}. Files: {image_files}")
-            self._log_debug(f"Found image file: {image_files[0]}")
-            return image_files[0]
+            
+            filename = os.path.basename(image_files[0])
+            self._log_debug(f"Found image file: {filename}")
+            return filename
+    
         except Exception as e:
             self.error_handler.handle_error(e, "image file checking")
             raise
+    

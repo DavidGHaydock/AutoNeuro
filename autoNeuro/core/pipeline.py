@@ -2,614 +2,583 @@
 ===============================================================
 Pipeline: Core experiment orchestration class
 ===============================================================
-
-This module defines the Pipeline class, which orchestrates the
-entire real-time experiment flow. It manages data acquisition,
-processing, block transitions, display updates, and experiment
-lifecycle events.
-
-It is organized into 5 main sections:
-
-1. INITIALIZATION - Set up all managers, logging, and data sources
-2. MAIN LOOP - Core run() method that controls experiment flow
-3. DATA ACQUISITION - Methods for receiving and preprocessing data
-4. BLOCK MANAGEMENT - Task/rest block transitions, metric calculation
-5. UTILITIES - Saving results, cleanup, and support functions
 """
 
 import os
 import time
-import json
 import numpy as np
 from typing import Optional
-from multiprocessing.connection import wait
+from multiprocessing import Pipe, Process
 import pyglet
 
-
 from core.data_structures import DataPoint
-
-from managers.block_manager import BlockManager
-from managers.task_manager import TaskManager
-from managers.timing_manager import TimingManager
+from core.block_manager import BlockManager
 
 from processing.acquisition import DataAcquisition
 from processing.metrics import MetricsCalculator
-from processing.processing import FMRIProcessor
 
-from presentation.persistent_window_manager import PersistentWindowManager
+from agent.agent import agent_init, add_agent_observation, choose_next_task
 
+from presentation.presentation_manager import run_presentation_manager_process
+from utils.logging_utils import get_log_queue
+from utils.timing_checker import TimingChecker
 from utils.error_handling import ErrorHandler
 
+
 class Pipeline:
-    """
-    Main orchestration class for real-time experiments.
-
-    Responsibilities:
-    - Initialize acquisition, display, and task/metric managers
-    - Acquire and preprocess data streams from scanner
-    - Manage experimental blocks (burn-in, task, rest)
-    - Compute metrics and communicate with the agent
-    - Save all experiment results on completion
-    """
-
-    # =========================================================
-    # 1. INITIALISATION
-    # =========================================================
-
     def __init__(self, config, base_dir, experiment_manager, experiment_folder, task_space):
+        
         self.config = config
         self.base_dir = base_dir
         self.experiment_manager = experiment_manager
         self.experiment_folder = experiment_folder
         self.task_space = task_space
-        
-        self.preprocessor = FMRIProcessor(logger=self.data_logger)
-        self.preproc_state = None
-        
-        self.init_time = None
-        self.conn1 = None
-        self.next_task_name_chosen_by_agent: Optional[str] = None
-        self.metric_from_prior_task: Optional[float] = None
-        self.quit_requested = False
 
-        # -----------------------------------------------------
-        # Display initialisation
-        # -----------------------------------------------------
+        self.quit_requested = False
+        self.next_task: Optional[str] = None
+        self.metric_from_prior_task: Optional[float] = None
+
+        # === Display setup ===
         display = pyglet.canvas.get_display()
         screens = display.get_screens()
         screen = screens[config.screen_number]
         window_size = (screen.width, screen.height)
-        self.persistent_window_manager = PersistentWindowManager(
-            window_size,
-            experiment_manager=experiment_manager
-        )
 
-        # -----------------------------------------------------
-        # Logging and managers
-        # -----------------------------------------------------
+        # === PresentationManager setup ===
+        self._cmd_parent, self._cmd_child = Pipe()
+        self._status_parent, self._status_child = Pipe()
+        self._presentation_proc = Process(
+            target=run_presentation_manager_process,
+            args=(
+                self._cmd_child,
+                self._status_child,
+                window_size,
+                config,
+                experiment_manager.logs_folder,
+                get_log_queue(),
+            ),
+        )
+        self._presentation_proc.start()
+        ready_msg = self._status_parent.recv()
+        assert ready_msg["status"] == "ready"
+
+        # === Logging ===
         self.logger = experiment_manager.setup_logging_for_component("Pipeline", add_console_handler=True)
         self.data_logger = experiment_manager.setup_logging_for_component("DataDebug", add_console_handler=False)
-        self.agent_logger = experiment_manager.setup_logging_for_component("AgentDecisions", add_console_handler=False)
+        self.agent_logger = experiment_manager.setup_logging_for_component("AgentDecisions", add_console_handler=True)
         self.error_handler = ErrorHandler(self.logger)
+        self.timing_checker = TimingChecker(config, self.logger)
 
+        # === Metrics ===
         self.metrics = MetricsCalculator(config, experiment_manager=experiment_manager)
-        
-        self.task_manager = TaskManager(
-            config,
-            experiment_manager=experiment_manager,
-            task_space=task_space
-        )
-        
+
+        # === Presentation communication ===
         self.block_manager = BlockManager(
             config,
             metrics_calculator=self.metrics,
-            persistent_window_manager=self.persistent_window_manager,
+            presentation_manager_cmd_pipe=self._cmd_parent,
+            presentation_manager_status_pipe=self._status_parent,
             experiment_manager=experiment_manager,
-            task_space=task_space
+            task_space=task_space,
+            logger=self.logger,
         )
-        self.timing_manager = TimingManager(config, self.logger)
 
-        # -----------------------------------------------------
-        # Data acquisition and preprocessing
-        # -----------------------------------------------------
-        if self.preprocessor:
-            self.preprocessor.logger = self.data_logger
-            if hasattr(self.preprocessor, 'error_handler') and self.preprocessor.error_handler:
-                self.preprocessor.error_handler.logger = self.data_logger
-
+        # === Data acquisition ===
+        self.control_parent, self.control_child = Pipe()
         self.acquisition = DataAcquisition(
-            self.config, logger=self.data_logger, experiment_manager=experiment_manager
+            config,
+            logger=self.data_logger,
+            experiment_folder=experiment_folder,
+            logs_folder=experiment_manager.logs_folder,
         )
 
-    # =========================================================
-    # 1.1 INITIALISATION ROUTINE
-    # =========================================================
+    # ==============================================================
+    # INITIALISATION
+    # ==============================================================
 
     def initialise(self):
-        """Initialize the full pipeline: connections, display, timing, and initial data point."""
-        try:
-            self.logger.info("\n=== Pipeline Initialization ===")
-            start_time = time.time()
-
-            self._log_experiment_configuration()
-            self._validate_task_space()
-
-            brain_connection = self._establish_brain_connection()
-            if brain_connection is None:
-                return None
-
-            # get the first volume and do registrations etc for incoming vols
-            reference_data = self._initialize_preprocessing(brain_connection)
-            if reference_data is None:
-                return None
-
-            self._initialize_timing_system()
-
-            if not self._start_display_system():
-                return None
-
-            initial_point = self._create_initial_data_point(reference_data)
-            self._start_experiment_tracking()
-
-            self.init_time = time.time() - start_time
-            self.logger.info(f"Pipeline initialized successfully in {self.init_time:.2f}s")
-            self.logger.info("===========================\n")
-
-            return initial_point
-
-        except Exception as e:
-            self.error_handler.log_critical(e, "pipeline initialization")
-            return None
+        self.logger.info("\n=== Pipeline Initialisation ===")
+        self._log_experiment_configuration()
+        self._validate_task_space()
+        brain_connection = self.acquisition.establish_connection(control_pipe=self.control_child)
+        if brain_connection is None:
+            self.logger.warning("No initial volume expected; will proceed after dummy block.")
+        self.conn1 = self.acquisition.scanner_pipe
+        self.timing_checker.initialise()
+        self._start_display_system()
+        self._start_experiment_tracking()
+        
+         # Initialise the active agent (e.g., Bayesian)
+        agent_init(
+            task_space=self.task_space,
+            config=self.config,
+            experiment_manager=self.experiment_manager
+        )
+        
+        self.logger.info("Pipeline initialized successfully.\n")
+        return True
 
     def _log_experiment_configuration(self):
         if self.experiment_manager:
             self.experiment_manager.log_experiment_info(self.config)
         self.logger.info(f"Mode: {self.config.modality} ({'offline' if self.config.offline_mode else 'online'})")
-        self.logger.info(f"Task duration: {self.config.task_duration}s")
-        self.logger.info(f"Rest duration: {self.config.rest_duration}s")
 
     def _validate_task_space(self):
         self.logger.info(f"Task space directory: {self.config.task_space_directory}")
         self.logger.info(f"Directory exists: {os.path.exists(self.config.task_space_directory)}")
         if os.path.exists(self.config.task_space_directory):
-            for modality in os.listdir(self.config.task_space_directory):
-                modality_path = os.path.join(self.config.task_space_directory, modality)
-                if os.path.isdir(modality_path):
-                    self.logger.info(f"Contents of {modality}: {os.listdir(modality_path)}")
+            modality_dirs = [
+                d for d in os.listdir(self.config.task_space_directory)
+                if os.path.isdir(os.path.join(self.config.task_space_directory, d))
+            ]
+            validated = len(modality_dirs)
+        
+            self.logger.info(f"✅ Validated {validated} modality folders in task space directory.")
+
         self.logger.info(f"Task space loaded: {bool(self.task_space)}")
-
-    def _establish_brain_connection(self):
-        self.logger.info("Establishing brain data connection...")
-        brain = self.acquisition.establish_connection()
-        if brain is None:
-            self.error_handler.log_critical(ValueError("Failed to establish brain data connection"), "initialization")
-            return None
-        self.conn1 = self.acquisition.connection
-        self.logger.info("Brain data connection established successfully")
-        return brain
-
-    def _initialize_preprocessing(self, brain_connection):
-        self.logger.info("Initializing data preprocessing...")
-        try:
-            initial_volume, self.preproc_state = self.preprocessor.initialise(
-                brain_connection,
-                base_dir=self.base_dir,
-                mask_img_name=self.config.mask_img_name,
-                stand_img_name=self.config.stand_img_name,
-                experiment_folder=self.experiment_manager.experiment_folder
-            )
-            return initial_volume
-            
-        except Exception as e:
-            self.error_handler.log_critical(e, "preprocessing initialization")
-            return None
-
-    def _initialize_timing_system(self):
-        self.logger.info("Initializing timing system...")
-        self.timing_manager.initialize()
-        self.logger.info("Timing system initialized successfully")
 
     def _start_display_system(self):
         self.logger.info("Starting display system...")
-        if not self.persistent_window_manager.start_persistent_window():
-            self.logger.error("Failed to start persistent window manager")
-            return False
-        self.logger.info("Display system started successfully")
+        self.logger.info("Display system started successfully (PresentationManager)")
         return True
-
-    def _create_initial_data_point(self, reference_data):
-        self.logger.info("Creating initial data point...")
-        preproc = self.preprocessor or self.config.preprocessor
-        if self.config.modality.lower() == 'fmri':
-            processed = preproc.preprocess(reference_data, self.config)
-        else:
-            processed = reference_data
-
-        return DataPoint(
-            timestamp=self.timing_manager.start_time,
-            data=processed,
-            modality=self.config.modality
-        )
 
     def _start_experiment_tracking(self):
         self.logger.info("Starting experiment tracking...")
         self.experiment_manager.start_experiment(self.config)
         self.logger.info("Experiment tracking started successfully")
 
-    # =========================================================
-    # 2. MAIN EXPERIMENT LOOP (USES STEPS 3 TO 5)
-    # =========================================================
+    # ==============================================================
+    # MAIN LOOP
+    # ==============================================================
 
     def run(self):
-        """Main experiment loop: acquire data, manage blocks, and control flow."""
-        while time.time() < self.timing_manager.start_time + self.config.experiment_duration:
-            try:
-                # 1. Check for quit signals
-                if self.quit_requested or self._check_quit_signal():
+        try:
+            
+            # ===========================================================
+            # DUMMY VOLUME ACQUISITION
+            # ===========================================================
+            
+            # start an initial dummy block
+            self.block_manager.start_new_block("dummy_data", None)
+            self.next_task = None
+            
+            # get the config set number of volumes for dummy
+            expected_dummies = getattr(self.block_manager.current_block, "expected_volumes", 8)
+            
+            # initialise variables for dummy block
+            received_dummies = 0
+            dummy_done = False
+
+            # loop until we get the numbeer of dummy values expected
+            while received_dummies < expected_dummies:
+                self.logger.info("Sending 'dummy' signal to acquisition process...")
+                # sends a block id to the acquisition process that labels the given volume as a dummy volume
+                self.control_parent.send({
+                    "command": "dummy",
+                    "block_id": self.block_manager.current_block.block_id
+                })
+                
+                # wait for acknowledgement of dummies coming through the pipe
+                msg = self.conn1.recv()
+                if isinstance(msg, dict) and msg.get("type") == "dummy_ack":
+                    
+                    # get the volume index
+                    block_id = msg.get("block_id", -1)
+                    vol_idx = msg.get("volume_idx", received_dummies + 1)
+                    dp = DataPoint(timestamp=time.time(), data=None, modality=self.config.modality)
+                    self.block_manager.add_data_point(dp)
+                    
+                    # add to  counter for number of dummies. Breaks out of loop when we get the expected number
+                    received_dummies += 1
+                    self.logger.info(f"[MAIN] Received dummy ack: block_id={block_id}, volume_idx={vol_idx} ({received_dummies}/{expected_dummies})")
+                else:
+                    self.logger.error(f"Unexpected acquisition response during dummy block: {msg}")
                     break
 
-                # 2. Acquire next *preprocessed* data point
-                data_point = self.get_next_data_point()
-                if data_point is None:
-                    continue
+            # dummy process is signalled as done
+            if received_dummies == expected_dummies:
+                self.logger.info("Dummy data block completed by volume count.")
+                if self.block_manager.check_block_status():
+                    self.complete_block()
+                    dummy_done = True
+            
+            
+            # ===========================================================
+            # TASK LOOP
+            # ===========================================================
+            
+            # counters for number of task blocks done and total number to run
+            total_task_blocks = getattr(self.config, "total_task_blocks", None)
+            task_blocks_completed = 0
 
-                processing_start = time.time()
+            # initialise burn-in variables and storage
+            burn_in_count = 0
+            n_burn_in_tasks = getattr(self.config, "n_burn_in_tasks", 5)
 
-                # 3. Handle burn-in if we're still in that period
-                if self.timing_manager.in_burn_in_period():
-                    self.handle_burn_in(data_point)
-                    continue
+            # loop until we've done the number of task blocks set in the config
+            while total_task_blocks is None or task_blocks_completed < total_task_blocks:
+                
+                # ===========================================================
+                # CHECK FOR QUIT SIGNAL
+                # ===========================================================
+                if self.quit_requested or self._check_quit_signal():
+                    break
+            
+                # ===========================================================
+                # DETERMINE NEXT TASK IF NOT ALREADY SET
+                # ===========================================================
+                # Only choose a new task when we don't already have one ready.
+                if self.next_task is None:
+            
+                    # --- Block history ---
+                    block_history = self.block_manager.get_block_history()
+                    
+                    # ===========================================================
+                    # BURN-IN - TRAINING PHASE
+                    # ===========================================================
+                    if dummy_done and burn_in_count < n_burn_in_tasks:
+                        sampled_ids = [b["task_name"] for b in block_history if b["block_type"] == "task"]
+                        
+                        self.next_task = choose_next_task(task_space=self.task_space,
+                                                          config=self.config,
+                                                          burn_in=True,
+                                                          sampled_ids=sampled_ids
+                                                          )
+                        
+                        burn_in_count += 1
+                        self.logger.info(f"🔥 Burn-in task block {burn_in_count}/{n_burn_in_tasks}")
+            
+                    # ===========================================================
+                    # REAL-TIME - AGENT DECISIONS PHASE
+                    # ===========================================================
+                    elif dummy_done and burn_in_count >= n_burn_in_tasks:
+                        self.logger.info("[MAIN] 🤖 Agent-driven task selection")
+                        
+                        self.next_task = choose_next_task(task_space=self.task_space,
+                                                          config=self.config,
+                                                          agent_logger=self.agent_logger,
+                                                          burn_in=False
+                                                          )
+                        
+                        
+                    else:
+                        # Still in dummy or waiting phase
+                        self.logger.info("[MAIN] Waiting for dummy phase to complete before task selection.")
+                        continue
+            
+                # ===========================================================
+                # FLUSH ANY OLD VOLUMES BEFORE STARTING THE NEXT TASK
+                # ===========================================================
+                while self.conn1.poll():
+                    flushed_msg = self.conn1.recv()
+                    self.logger.info(
+                        f"[MAIN] Flushed leftover message before starting new task block: "
+                        f"{flushed_msg.get('type')} (block_id={flushed_msg.get('block_id')})"
+                    )
+            
+                # ===========================================================
+                # START TASK BLOCK
+                # ===========================================================
+                
+                # === CREATE THE TASK BLOCK AND SEND THE PROCESS-START SIGNAL TO THE PRESENTATION MANAGER
+                self.block_manager.start_new_block("task", self.next_task)
+                # reset next task flag (so it will be chosen again after block completion)
+                self.next_task = None
+            
+                self.logger.info("Sending 'start_task' signal to acquisition process...")
+                # gives the greenlight to start receiving volumes for the task block
+                self.control_parent.send({
+                    "command": "start_task",
+                    "block_id": self.block_manager.current_block.block_id
+                })
+                
+                
+                # ===========================================================
+                # WAIT FOR FIRST PROCESSED VOLUME
+                # ===========================================================
+                self.logger.info("Waiting for first processed volume (mode-switch confirmation)...")
+                first_processed = None
+                first_msg = None
+            
+                # we set a deadline for how long to wait, but it gets extended in the while loop. 
+                # This is just to inform the user that its taking a bit.
+                deadline = time.time() + max(3 * self.config.tr_in_seconds, 3.0)
+            
+                # wait until the first volume comes in for the block
+                while time.time() < deadline:
+                    if not self.conn1.poll(0.05):
+                        continue
+            
+                    # get message from the pipeline
+                    msg = self.conn1.recv()
+                    if not isinstance(msg, dict):
+                        self.logger.warning(f"Unexpected message while waiting for processed: {msg}")
+                        continue
+            
+                    # get the message type
+                    mtype = msg.get("type")
+            
+                    # if the volume sent from daq is a processed image
+                    if mtype == "processed":
+                        first_msg = msg
+                        first_processed = first_msg["data"]
+                        block_id = first_msg.get("block_id", -1)
+                        volume_idx = first_msg.get("volume_idx", None)
+                        sent_time = first_msg.get("sent_time", None)
+                        delay = (time.time() - sent_time) if sent_time is not None else 0.0
+            
+                        self.logger.info(
+                            f"[MAIN] Received first processed volume. "
+                            f"Task mode confirmed (block_id={block_id}, volume_idx={volume_idx}, delay={delay:.2f}s)"
+                        )
+                        break
+            
+                    # signal that data acquisition pipeline isn't ready to 
+                    # move to next task yet, so extends duration of this loop
+                    elif mtype == "mode_confirmed":
+                        grace = getattr(self.config, "handoff_timeout_after_confirm", 8.0)
+                        deadline = time.time() + grace
+                        self.logger.info(f"[MAIN] Mode confirmed by DAQ (block_id={msg.get('block_id')}). "
+                                         f"Extending handoff window by {grace:.1f}s.")
+                    
+                    # for switch from dummy to task
+                    elif mtype == "dummy_ack":
+                        self.logger.info("[MAIN] Drained leftover dummy_ack after mode switch.")
+                        continue
+            
+                    else:
+                        self.logger.warning(f"[MAIN] Unexpected message while waiting for processed: {msg}")
+                
+                if first_processed is None:
+                    self.logger.warning("[MAIN] ⚠️ Did not receive a processed volume during handoff window.")
+                
+                # ===========================================================
+                # MAIN TASK BLOCK LOOP
+                # ===========================================================
+                expected_vols = getattr(self.block_manager.current_block, "expected_volumes")
+                received_vols = 0
+            
+                # if we've received the first volume associated with this block
+                if first_processed is not None:
+                    block_id = first_msg.get("block_id", -1)
+                    volume_idx = first_msg.get("volume_idx", None)
+                    sent_time = first_msg.get("sent_time", None)
+                    delay = (time.time() - sent_time) if sent_time is not None else 0.0
+                    
+                    dp = DataPoint(timestamp=time.time(), data=first_processed, modality=self.config.modality)
+                    self.block_manager.add_data_point(dp)
+                    received_vols = 1
+            
+                    active_block_id = (
+                        self.block_manager.current_block.block_id
+                        if self.block_manager.current_block else block_id
+                    )
+                    
+                    self.logger.info(
+                        f"[MAIN] Received processed volume "
+                        f"(block_id={active_block_id}, volume_idx={volume_idx}, "
+                        f"received_vol={received_vols}/{expected_vols}, delay={delay:.2f}s)"
+                    )
+            
+                # loop until we have the number of expected volumes for this block
+                while received_vols < expected_vols:
+                    msg = self.conn1.recv()
+                    
+                    if isinstance(msg, dict) and msg.get("type") == "processed":
+                        processed_volume = msg["data"]
+                        block_id = msg.get("block_id", -1)
+                        volume_idx = msg.get("volume_idx", None)
+                        sent_time = msg.get("sent_time", None)
+                        delay = (time.time() - sent_time) if sent_time is not None else 0.0
+            
+                        dp = DataPoint(timestamp=time.time(), data=processed_volume, modality=self.config.modality)
+                        self.block_manager.add_data_point(dp)
+                        received_vols += 1
+            
+                        active_block_id = (
+                            self.block_manager.current_block.block_id
+                            if self.block_manager.current_block else block_id
+                        )
+                        
+                        self.logger.info(
+                            f"[MAIN] Received processed volume "
+                            f"(block_id={active_block_id}, volume_idx={volume_idx}, "
+                            f"received_vol={received_vols}/{expected_vols}, delay={delay:.2f}s)"
+                        )
+            
+                    else:
+                        self.logger.debug(f"[MAIN] Ignored non-processed message: {msg}")
+            
+                # ===========================================================
+                # TASK COMPLETION & METRIC CALCULATION
+                # ===========================================================
+                
+                status_ready = self.block_manager._presentation_manager_status_pipe.poll() if self.block_manager._presentation_manager_status_pipe else "no pipe"
+                self.logger.debug(f"[DEBUG] Checking block status: vols={len(self.block_manager.current_block.data_points)}/{self.block_manager.current_block.expected_volumes}, presentation_pipe={status_ready}")
 
-                # 4. Process current block (task or rest)
-                self.process_current_block(data_point)
+                
+                if self.block_manager.check_block_status():
+                    self.complete_block()
+                    completed_block = self.block_manager.current_block
+            
+                    if completed_block and completed_block.block_type == "task":
+                        task_blocks_completed += 1
+                        self.logger.info(f"[MAIN] ✅ Completed task block {task_blocks_completed}/{total_task_blocks}")
+            
+                        # --- Add observation for ALL real task blocks (burn-in or agent phase) ---
+                        add_agent_observation(self.task_space,
+                                              self.config,
+                                              completed_block.task_name,
+                                              completed_block.metric)
+                        
+                # ===========================================================
+                # END CONDITION
+                # ===========================================================
+                if total_task_blocks is not None and task_blocks_completed >= total_task_blocks:
+                    self.logger.info(f"[MAIN] Reached total task block limit ({total_task_blocks}). Ending experiment.")
+                    break
+            
 
-                # 5. Timing + periodic health checks
-                self.timing_manager.update_timing_stats(time.time() - processing_start)
+                # --- Flush any leftover messages from the previous task block ---
+                while self.conn1.poll():
+                    flushed_msg = self.conn1.recv()
+                    self.logger.info(
+                        f"[MAIN] Flushed leftover message before starting next block: "
+                        f"{flushed_msg.get('type')} (block_id={flushed_msg.get('block_id')})"
+                    )
+            
+                if self.block_manager.check_block_status():
+                    self.complete_block()
+                    self.next_task = None
+
                 self._periodic_health_check()
 
-            except Exception as e:
-                self._handle_loop_error(e, data_point)
+            self._log_timing_statistics()
 
-        # Experiment finished → save results
-        self._save_experiment_results()
+        except Exception as e:
+            self._handle_loop_error(e, None)
 
-    # ---------------------------------------------------------
-    # MAIN SUPPORT METHODS
-    # ---------------------------------------------------------
+    # ==============================================================
+    # SUPPORT METHODS
+    # ==============================================================
 
     def _check_quit_signal(self) -> bool:
-        """
-        Check whether a quit signal has been received from the display system
-        or other experiment components.
-        """
         try:
-            if hasattr(self.persistent_window_manager, '_status_conn') and self.persistent_window_manager._status_conn:
-                if self.persistent_window_manager._status_conn.poll():
-                    status = self.persistent_window_manager._status_conn.recv()
-                    if status.get('status') == 'quit_requested':
-                        self.logger.info("Quit signal received from persistent window manager.")
-                        self.quit_requested = True
-                        return True
+            if self._status_parent and self._status_parent.poll():
+                status = self._status_parent.recv()
+                if status.get("status") == "quit_requested":
+                    self.logger.info("[MAIN] Quit signal received from PresentationManager.")
+                    self.quit_requested = True
+                    return True
         except Exception as e:
             self.logger.warning(f"Error checking quit signal: {e}")
         return False
 
     def _handle_loop_error(self, error: Exception, data_point: Optional[DataPoint]) -> None:
-        """
-        Handle errors during the main processing loop.
-        Attempts to recover timing deviations if possible.
-        """
         self.logger.error(f"Exception in main processing loop: {error}", exc_info=True)
 
         def recovery_action():
-            if hasattr(self.timing_manager, 'handle_timing_deviation'):
-                self.timing_manager.handle_timing_deviation(data_point)
+            if hasattr(self.timing_checker, "handle_timing_deviation"):
+                self.timing_checker.handle_timing_deviation(data_point)
 
-        # Attempt recovery; if that fails, log and continue
         if not self.error_handler.handle_error(error, "main processing loop", recovery_action):
             self.logger.warning("Continuing to next iteration after failed recovery attempt.")
 
     def _periodic_health_check(self) -> None:
-        """
-        Perform periodic timing health checks every 50 data points.
-        """
-        if not hasattr(self, '_data_point_count'):
+        if not hasattr(self, "_data_point_count"):
             self._data_point_count = 0
         self._data_point_count += 1
-
         if self._data_point_count % 50 == 0:
-            current_block_type = self.block_manager.current_block.block_type if self.block_manager.current_block else "unknown"
+            current_block_type = (
+                self.block_manager.current_block.block_type
+                if self.block_manager.current_block
+                else "unknown"
+            )
             self.logger.info(
-                f"Timing health check at data point {self._data_point_count} "
+                f"[MAIN] Timing health check at data point {self._data_point_count} "
                 f"(current block: {current_block_type})"
             )
-
-            if not self.timing_manager.check_timing_health():
+            if not self.timing_checker.check_timing_health():
                 self.logger.warning(
                     f"Timing health check failed at data point {self._data_point_count} "
                     f"(block: {current_block_type}) - potential system delays detected."
                 )
 
-    # =========================================================
-    # 3. DATA ACQUISITION
-    # =========================================================
-
-    def get_next_data_point(self) -> Optional[DataPoint]:
-        """Receive the next data sample from the scanner and preprocess it."""
-
-        try:
-            if wait([self.conn1], timeout=1.0):
-                data_received = self.conn1.recv()
-                if data_received is None:
-                    return None
-                
-                processed = self.preprocessor.preprocess(
-                    data_received, 
-                    self.preproc_state
-                    )
-
-                return DataPoint(timestamp=time.time(), data=processed, modality=self.config.modality)
-            return None
-        except Exception as e:
-            self.error_handler.handle_error(e, "data point acquisition")
-            return None
-
-    # =========================================================
-    # 4. BLOCK MANAGEMENT
-    # =========================================================
-
-    def handle_burn_in(self, data_point: DataPoint) -> None:
-        """
-        Manage the burn-in phase of the experiment.
-        - Starts a 'burn-in' block if none exists.
-        - Collects baseline data during this period.
-        - Keeps the display neutral (handled by PersistentWindowManager).
-        """
-        try:
-            elapsed = time.time() - self.timing_manager.start_time
-            self.logger.info(f"Burn-in: {elapsed:.2f}s / {self.config.burn_in_duration:.2f}s")
-
-            if not self.block_manager.current_block:
-                self.block_manager.start_new_block('burn-in', None)
-                self.logger.info("Started burn-in block (no task presented)")
-
-            if data_point is not None:
-                self.block_manager.add_data_point(data_point)
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "burn-in period handling")
-
-    def process_current_block(self, data_point: DataPoint) -> None:
-        """
-        Main block-processing routine. Called on every data point.
-        Responsible for:
-          1. Transitioning from burn-in to first task.
-          2. Adding data points to the current block.
-          3. Checking block completion and triggering transitions.
-        """
-        try:
-            current_block = self.block_manager.current_block
-
-            # 1. Transition out of burn-in if needed
-            if current_block and current_block.block_type == 'burn-in':
-                self._start_first_task_block()
-
-            # 2️. Add the incoming data point to the block
-            if data_point is not None:
-                self.block_manager.add_data_point(data_point)
-
-            # 3️. If block duration is reached → complete it
-            if self.block_manager.check_block_duration():
-                self.complete_block()
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "block processing")
-
     def complete_block(self) -> None:
-        """
-        Handle block completion:
-          - Compute metrics
-          - Save results
-          - Transition to the next block (task ↔ rest)
-        """
         try:
             completed_block = self.block_manager.current_block
             if completed_block is None:
                 self.logger.error("Tried to complete a block, but no current_block exists.")
                 return
 
-            self.data_logger.debug(f"Completing block: {completed_block.block_type}")
+            self.data_logger.debug(f"[MAIN] Completing block: {completed_block.block_type}")
 
-            # 1️. Retrieve block data
-            block_data = self.block_manager.get_block_data()
 
-            # 2️. Compute metric (may include preprocessing)
-            metric_value = self._finalize_block_metrics(block_data)
-
-            # 3️. Record block result for experiment tracking
-            self._record_block_result(completed_block, metric_value, block_data)
-
-            # 4️. Transition based on block type
-            if completed_block.block_type == 'task':
-                self._transition_after_task_block(metric_value)
-            elif completed_block.block_type == 'rest':
-                self._transition_after_rest_block()
+            if completed_block.block_type == "dummy_data":
+                metric_value = np.nan
             else:
-                self._recover_from_unexpected_block()
+                # if the block is finished and not dummy, compute the brain metric on it
+                metric_value = self._finalise_block_metrics(completed_block)
+                
+            # assign metric to the block
+            completed_block.metric = metric_value
 
+            self._record_block_result(completed_block, metric_value)
         except Exception as e:
             self.error_handler.handle_error(e, "block completion handling")
-            # Fallback attempt: start a rest block to keep the experiment alive
-            try:
-                self.logger.error("Critical error during block completion. Attempting to start a rest block...")
-                self.block_manager.start_new_block('rest', None)
-            except Exception:
-                self.logger.critical("Failed even to start fallback rest block.")
 
-    # ---------------------------------------------------------
-    # BLOCK SUPPORT METHODS
-    # ---------------------------------------------------------
+            self.logger.error("Critical error during block completion.")
+            self.next_task = None
 
-    def _start_first_task_block(self) -> None:
-        """Transition from burn-in → first task block."""
-        self._ensure_task_space_ready()
-        task_name = self.task_manager.select_task(in_burning_phase=True)
-        self.block_manager.start_new_block('task', task_name)
-        self.logger.info(f"Transitioned from burn-in to first task: {task_name}")
 
-    def _ensure_task_space_ready(self) -> None:
-        """Check task space exists, and attempt to rebuild from JSON if missing."""
-        if self.task_space:
-            return
-
-        self.logger.error("Task space is empty during transition from burn-in.")
-        task_dir = self.config.task_space_directory
-        self.logger.info(f"Task directory path: {task_dir}")
-        self.logger.info(f"Directory exists: {os.path.exists(task_dir)}")
-
-        # Try rebuilding from task_space_3d.json
-        json_path = os.path.join(task_dir, "task_space_3d.json")
-        if os.path.exists(json_path):
-            self.logger.info("Attempting to rebuild task space from JSON...")
-            with open(json_path, 'r') as f:
-                self.task_space = json.load(f)
-
-        if not self.task_space:
-            raise ValueError("Task space is still empty after rebuild attempt.")
-
-    def _finalize_block_metrics(self, block_data: Optional[np.ndarray]) -> float:
-        """
-        Preprocess block data if needed and compute the performance metric.
-        Returns NaN if no valid data is available.
-        """
-        if block_data is None or block_data.size == 0:
+    def _finalise_block_metrics(self, current_block: Optional[object]) -> float:
+        
+        if current_block is None or not current_block.data_points:
             self.data_logger.warning("No data available for metric calculation.")
             return np.nan
-
-        # Log raw stats
-        self.data_logger.debug(f"Data shape: {block_data.shape}")
-        self.data_logger.debug(f"Data mean: {np.mean(block_data):.4f}")
-        self.data_logger.debug(f"Data std: {np.std(block_data):.4f}")
-
-        # EEG block-level preprocessing
-        preproc = self.preprocessor or self.config.preprocessor
-        if self.config.modality.lower() == 'eeg':
-            block_data = self._preprocess_eeg_block(block_data, preproc)
-
-        # Compute the metric
-        metric_value = self.metrics.compute_target_metric(block_data)
+    
+        data = np.stack([dp.data for dp in current_block.data_points])
+        self.data_logger.debug(f"Data shape: {data.shape}")
+        self.data_logger.debug(f"Data mean: {np.mean(data):.4f}")
+        self.data_logger.debug(f"Data std: {np.std(data):.4f}")
+    
+        metric_value = self.metrics.compute_target_metric(current_block)
         self.data_logger.debug(f"Computed metric: {metric_value}")
         return metric_value
 
-    def _preprocess_eeg_block(self, block_data: np.ndarray, preproc) -> np.ndarray:
-        """Apply EEG-specific block-level preprocessing."""
-        try:
-            self.logger.info(f"Preprocessing EEG block data: {block_data.shape}")
-            processed = preproc.preprocess(block_data, self.config)
-            self.logger.info(f"EEG preprocessing complete: {processed.shape}")
-            return processed
-        except Exception as e:
-            self.error_handler.handle_error(e, "EEG block-level preprocessing")
-            self.logger.warning("Falling back to raw EEG data due to preprocessing error.")
-            return block_data
-
-    def _transition_after_task_block(self, metric_value: float) -> None:
-        """Handle transition from TASK → REST."""
-        completed_block = self.block_manager.current_block
-        self.logger.info(f"Task '{completed_block.task_name}' finished with metric: {metric_value:.4f}")
-
-        previous_metric = self.metric_from_prior_task
-        try:
-            self.next_task_name_chosen_by_agent = self.task_manager.select_task(
-                in_burning_phase=False,
-                previous_metric=previous_metric,
-                completed_task_name=completed_block.task_name,
-                completed_task_metric=metric_value
-            )
-            if self.next_task_name_chosen_by_agent is None:
-                self.logger.error("TaskManager returned None; will choose a random task after rest.")
-        except Exception as e:
-            self.error_handler.handle_error(e, "next task selection")
-            self.logger.warning("Falling back to random task after rest.")
-            self.next_task_name_chosen_by_agent = None
-
-        # Save metric for future decisions and start a rest block
-        self.metric_from_prior_task = metric_value
-        self.block_manager.start_new_block('rest', None)
-
-    def _transition_after_rest_block(self) -> None:
-        """Handle transition from REST → TASK."""
-        self.logger.info("Rest block finished.")
-
-        # Use pre-selected task if available, otherwise pick a random one
-        task_to_start = self.next_task_name_chosen_by_agent or self.task_manager.select_task(in_burning_phase=True)
-        if self.next_task_name_chosen_by_agent is None:
-            self.agent_logger.warning("No task pre-selected by agent. Selecting random task.")
-
-        self.block_manager.start_new_block('task', task_to_start)
-        self.next_task_name_chosen_by_agent = None
-
-    def _recover_from_unexpected_block(self) -> None:
-        """Fallback recovery if block type is neither 'task' nor 'rest'."""
-        current_block = self.block_manager.current_block
-        self.logger.error(f"Unexpected block type: {current_block.block_type}. Starting a random task block.")
-        task_name = self.task_manager.select_task(in_burning_phase=True)
-        self.block_manager.start_new_block('task', task_name)
-
-    def _record_block_result(self, completed_block, metric_value: float, block_data: Optional[np.ndarray]) -> None:
-        """Record the results of a completed block into the experiment manager."""
+    def _record_block_result(self, completed_block, metric_value: float) -> None:
         block_info = {
-            'block_type': completed_block.block_type,
-            'task_name': completed_block.task_name,
-            'start_time': completed_block.start_time,
-            'end_time': completed_block.end_time,
-            'duration': completed_block.get_duration(),
-            'metric': metric_value,
-            'data_points_count': len(completed_block.data_points),
-            'metadata': getattr(completed_block, 'metadata', {})
+            "block_type": completed_block.block_type,
+            "task_name": completed_block.task_name,
+            "start_time": completed_block.start_time,
+            "end_time": completed_block.end_time,
+            "duration": completed_block.get_duration(),
+            "metric": metric_value,
+            "metadata": getattr(completed_block, "metadata", {})
         }
         self.experiment_manager.add_block_result(block_info)
         self.logger.debug(f"Added block result: {completed_block.block_type}")
 
-    # =========================================================
-    # 5. UTILITIES
-    # =========================================================
-
-    def _save_experiment_results(self):
-        """Save all experiment results when experiment finishes."""
+    def _log_timing_statistics(self):
         try:
-            self.logger.info("Saving experiment results...")
-
-            agent_history = self.task_manager.get_task_history() if hasattr(self, 'task_manager') else None
-            final_timing_stats = self.timing_manager.get_timing_stats()
-            self.logger.info(f"Final timing statistics: {final_timing_stats}")
-
-            saved_files = self.experiment_manager.save_all_results(agent_history)
-            if saved_files:
-                self.logger.info("Experiment results saved successfully:")
-                for file_type, file_path in saved_files.items():
-                    if isinstance(file_path, list):
-                        self.logger.info(f"  {file_type}: {len(file_path)} files")
-                    else:
-                        self.logger.info(f"  {file_type}: {file_path}")
-            else:
-                self.logger.warning("No experiment results were saved")
+            final_timing_stats = self.timing_checker.get_timing_stats()
+            self.logger.info(f"[MAIN] Final timing statistics: {final_timing_stats}")
 
         except Exception as e:
             self.error_handler.handle_error(e, "saving experiment results")
 
     def cleanup(self):
-        """Clean up pipeline resources."""
         try:
-            self._save_experiment_results()
-
-            if hasattr(self, 'block_manager'):
+            self._log_timing_statistics()
+            try:
+                self._cmd_parent.send({"command": "shutdown"})
+                self._presentation_proc.join(timeout=5)
+            except Exception as e:
+                self.logger.warning(f"Error shutting down PresentationManager: {e}")
+            if hasattr(self, "block_manager"):
                 self.block_manager.cleanup()
-            if hasattr(self, 'persistent_window_manager'):
-                self.persistent_window_manager.cleanup()
-            if hasattr(self, 'acquisition'):
+            if hasattr(self, "acquisition"):
                 self.acquisition.cleanup()
-
-            self.logger.info("Pipeline cleanup completed")
+            self.logger.info("[MAIN] Pipeline cleanup completed")
         except Exception as e:
             self.error_handler.handle_error(e, "pipeline cleanup")
