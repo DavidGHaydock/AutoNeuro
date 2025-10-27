@@ -35,20 +35,36 @@ git clone https://github.com/Mimbero/AutoNeuro.git
 ```
 or you can download the zip from the GitHub webpage you're on now.
 
-We strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
-A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.
+The project runs in Python 3.10, so ensure you have python3.10 installed on your PC (in an environment or otherwise).
 
-Though if you would prefer to just mess around with it for yourself without documentation (because you're insane), you can simply get started.
-We would recommend creating a [virtual environment](https://docs.python.org/3/library/venv.html), and installing the dependencies listed in `requirements.txt` to avoid conflicts.
+Following download, navigate to the root project folder, and create a virtual environment using your instance of python 3.10:
 
-Our implementation of audio playback requires that you also have [ffmpeg](https://ffmpeg-api.com/learn/ffmpeg/guide) (make sure your os.environ path includes where ffmpeg is installed).
+```
+python -m venv .venv
+```
 
+Then, activate the environment:
 
+```
+source .venv/bin/activate
+```
+
+And install dependencies the from the requirements list in the project:
+
+```
+pip install -r requirements.txt
+```
+
+To actually run the scripts, we strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
+A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.  
+  
 The project runs with:
 ```
 python run_experiment.py
 ```
-from the root folder, and configurations (including [offline mode](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment#offline-mode) for testing) are found in `tasks/config.json`. Best of luck to you.
+from the root folder, but will require configurations beforehand (hence why we strongly recommend the [wiki](https://github.com/Mimbero/AutoNeuro/wiki)!
+
+If you have any problems navigating the wiki don't hesitate to reach out to us.
 
 # Cite Us
 
@@ -58,6 +74,9 @@ BIBTEXT CITATION TO GO HERE
 This work is a development upon the Automatic Neuroscientist:  
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*  
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
+
+
+
 
 
 
