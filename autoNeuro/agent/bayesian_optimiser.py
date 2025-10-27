@@ -14,7 +14,6 @@ from sklearn.gaussian_process.kernels import Matern, RBF, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from scipy.stats import norm
 from scipy.optimize import minimize
-import logging
 
 from utils.error_handling import ErrorHandler
 
@@ -141,7 +140,7 @@ class BayesianOptimiser:
         # Find the task in the task space
         task_data = None
         for task in self.tasks:
-            if task.get('variant_id') == task_id or task.get('task_id') == task_id:
+            if task.get('task_id') == task_id:
                 task_data = task
                 break
 
@@ -398,7 +397,7 @@ class BayesianOptimiser:
                 best_distance = distance
                 best_task = task
         
-        return best_task.get('variant_id') or best_task.get('task_id')
+        return best_task.get('task_id')
 
     
     def suggest_next_task(self) -> str:
@@ -469,7 +468,7 @@ class BayesianOptimiser:
     def _select_random_task(self) -> str:
         """Select a random task from the task space."""
         task = random.choice(self.tasks)
-        return task.get('variant_id', task.get('task_id'))
+        return task.get('task_id')
 
     
     def get_task_history(self) -> List[TaskResult]:

@@ -43,12 +43,15 @@ axis_limits = [-1, 1]
 N_STIMULUS_PER_BLOCK = 10
 N_VARIANTS_PER_TASK_COMBO = 4
 INSTRUCTION_DURATION_S = 10
-N_AUDIO_REPEATS = 1
+
+N_AUDIO_REPEATS = 1 # for any audio stimuli
 
 TARGET_RATIO = 0.2
-DEFAULT_STIMULUS_DURATION = 2.0
+DEFAULT_VISUAL_STIMULUS_DURATION = 2.0 # visual only
+
 DEFAULT_ISI = 1.0
-ISI_JITTER_RANGE = (-0.3, 0.3)
+
+ISI_JITTER_RANGE = (-0.3, 0.3) # RANGE AROUND THE DEFAULT ISI
 TR = 1.0  # seconds per volume
 
 # Drift regressors (polynomial baseline terms)
@@ -344,7 +347,7 @@ def generate_task_space():
 
             # get the duration of the sound file, otherwise just use defaultß
             stimulus_durations = [
-                get_stimulus_duration(f, DEFAULT_STIMULUS_DURATION) for f in copied_files
+                get_stimulus_duration(f, DEFAULT_VISUAL_STIMULUS_DURATION) for f in copied_files
             ]
 
             isis = [round(DEFAULT_ISI + random.uniform(*ISI_JITTER_RANGE), 3) for _ in range(len(copied_files))]

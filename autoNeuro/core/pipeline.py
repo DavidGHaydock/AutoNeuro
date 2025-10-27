@@ -12,11 +12,12 @@ from multiprocessing import Pipe, Process
 import pyglet
 
 from core.data_structures import DataPoint
-from managers.block_manager import BlockManager
+from core.block_manager import BlockManager
+
 from processing.acquisition import DataAcquisition
 from processing.metrics import MetricsCalculator
 
-from managers.agent import agent_init, add_agent_observation, choose_next_task
+from agent.agent import agent_init, add_agent_observation, choose_next_task
 
 from presentation.presentation_manager import run_presentation_manager_process
 from utils.logging_utils import get_log_queue
@@ -442,55 +443,13 @@ class Pipeline:
                 while self.conn1.poll():
                     flushed_msg = self.conn1.recv()
                     self.logger.info(
-                        f"[MAIN] Flushed leftover message before starting rest block: "
+                        f"[MAIN] Flushed leftover message before starting next block: "
                         f"{flushed_msg.get('type')} (block_id={flushed_msg.get('block_id')})"
                     )
             
-                # ===========================================================
-                # REST BLOCK BETWEEN TASKS
-                # ===========================================================
-                self.block_manager.start_new_block("rest", None)
-                self.next_task = None  # will be chosen on next loop iteration
-
-                # how many volumes there are going to for the rest block (from config)
-                expected_rest_vols = getattr(self.block_manager.current_block, "expected_volumes", 5)
-                received_rest_vols = 0
-                
-                # loop across number of expected rest volumes
-                while received_rest_vols < expected_rest_vols:
-                    
-                    # receive volumes
-                    msg = self.conn1.recv()
-                    
-                    # if its a processed volume
-                    if isinstance(msg, dict) and msg.get("type") == "processed":
-                        
-                        # store information about the volumes coming in for the
-                        # block,but don't do anything with them
-                        processed_volume = msg["data"]
-
-                        block_id = msg.get("block_id", -1)
-                        volume_idx = msg.get("volume_idx", None)
-                        sent_time = msg.get("sent_time", None)
-                        delay = (time.time() - sent_time) if sent_time is not None else 0.0
-
-                        dp = DataPoint(timestamp=time.time(), data=processed_volume, modality=self.config.modality)
-                        self.block_manager.add_data_point(dp)
-                        received_rest_vols += 1
-
-                        active_block_id = (
-                            self.block_manager.current_block.block_id
-                            if self.block_manager.current_block else block_id
-                        )
-                        
-                        self.logger.info(
-                            f"[MAIN] Received processed volume "
-                            f"(block_id={active_block_id}, volume_idx={volume_idx}, "
-                            f"received_vol={received_vols}/{expected_vols}, delay={delay:.2f}s)"
-                        )
-
                 if self.block_manager.check_block_status():
                     self.complete_block()
+                    self.next_task = None
 
                 self._periodic_health_check()
 
@@ -567,12 +526,10 @@ class Pipeline:
             self._record_block_result(completed_block, metric_value)
         except Exception as e:
             self.error_handler.handle_error(e, "block completion handling")
-            try:
-                self.logger.error("Critical error during block completion. Attempting to start a rest block...")
-                self.block_manager.start_new_block("rest", None)
-                self.next_task = None
-            except Exception:
-                self.logger.critical("Failed even to start fallback rest block.")
+
+            self.logger.error("Critical error during block completion.")
+            self.next_task = None
+
 
     def _finalise_block_metrics(self, current_block: Optional[object]) -> float:
         

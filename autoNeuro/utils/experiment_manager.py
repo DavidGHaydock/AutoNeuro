@@ -360,6 +360,7 @@ class ExperimentManager:
                 json.dump(asdict(experiment_result), f, indent=2, default=str)
             
             self.logger.info(f"Saved experiment summary: {filepath}")
+            
             return filepath
             
         except Exception as e:

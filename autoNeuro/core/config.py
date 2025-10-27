@@ -14,9 +14,9 @@ class Config:
     modality: str = "fmri"
     offline_mode: bool = True
     base_dir: str = "."
+    
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
     total_task_blocks: int = 50  # how many blocks of task to run total
-    instructions_duration: float = 8.0  # seconds to read task instructions
 
     # Input port to receive volumes
     port_number: int = 18000
@@ -30,27 +30,29 @@ class Config:
     timing_tolerance: float = 0.1
 
     # Display & stimulus
-    screen_number: int = 0
-    keypress_code: int = 54  # keyboard number 6 → right index finger button box
+    screen_number: int = 1
+    keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
     tr_in_seconds: Optional[float] = 1.0
     n_dummy_seconds: Optional[int] = 8
     image_dimensions: tuple = (64, 64, 32)
+    
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)
-
+    
     # Logging
     verbosity: str = "info"  # options: debug, info, warning, error, critical
-
+    
     # Preprocessing & metrics
     target_metric: str = "two_regions_glm_diff"
     agent_type: str = "bayesian"
+    
     agent_threshold: float = 0.1  # only used if using random selector
-
+    
     # These are populated dynamically in __post_init__
     n_burn_in_tasks: int = field(init=False)
     bayesian_optimisation: Dict[str, Any] = field(init=False)
-
+    
     def __post_init__(self):
         """Initialise derived parameters after core fields are set."""
         # --- Determine burn-in tasks ---
@@ -60,10 +62,10 @@ class Config:
                     samples = json.load(f).get("tasks", [])
                 self.n_burn_in_tasks = len(samples)
             else:
-                self.n_burn_in_tasks = 5
+                self.n_burn_in_tasks = 2
         except FileNotFoundError:
             print(f"⚠️  Initial samples file not found at {self.initial_samples_path}. Using 5 burn-in tasks.")
-            self.n_burn_in_tasks = 5
+            self.n_burn_in_tasks = 2
 
         # --- Define Bayesian optimisation settings ---
         self.bayesian_optimisation = {

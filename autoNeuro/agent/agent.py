@@ -11,8 +11,8 @@ import numpy as np
 import time
 import logging
 
-from managers.bayesian_optimiser import get_bayesian_agent
-from managers.bayesian_optimiser import init_bayesian_agent
+from agent.bayesian_optimiser import get_bayesian_agent
+from agent.bayesian_optimiser import init_bayesian_agent
 
 # -------------------------------------------------------------
 # Global variables
@@ -95,6 +95,7 @@ def agent_bayesian(task_space: Dict,
         agent_logger.error(f"❌ Error in Bayesian optimiser: {e}")
         agent_logger.info("Falling back to random task selection.")
         return select_random_task(task_space)
+
 
 
 # -------------------------------------------------------------

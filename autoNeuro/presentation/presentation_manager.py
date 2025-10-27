@@ -252,8 +252,6 @@ class PresentationRenderer:
         """
         if state == 'burn_in':
             return "Preparing experiment...", 24
-        elif state == 'rest':
-            return data.get("instructions", "Please rest") if data else "Please rest", 32
         elif state == 'instructions':
             return data.get("text", "No instructions") if data else "No instructions", 32
         elif state == 'stimulus_presentation':

@@ -90,18 +90,6 @@ class BlockManager:
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
     
-            elif block_type == 'rest':
-                min_rest = getattr(self.config, 'min_rest_s', 5.0)
-                duration = min_rest
-                plan = [{
-                    'type': 'rest',
-                    'duration': min_rest,
-                    'instructions': "+" # fixation cross
-                }]
-                self._send_presentation_plan(plan, block_id)
-                self.block_start_time = time.time()
-                self.current_block.start_time = self.block_start_time
-                self.logger.info(f"Started rest block (block_id={block_id}), min {min_rest}s.")
     
             elif block_type == 'task':
                 self.logger.info(f"Task: {task_name}")
@@ -238,17 +226,12 @@ class BlockManager:
             self.logger.warning(
                 f"Number of stimulus files ({len(stimulus_files)}) does not match number of stim durations ({len(stim_dur_sequence)})."
             )
-        else:
-            plan.append({'type': 'rest',
-                         'duration': 30.0,
-                         'instructions': 'Task Complete. Please rest until the next task.'
-                         })
     
         # Done marker
         plan.append({'type': 'done', 'text': 'Task completed!', 'duration': 1.0})
         
         # make sure duration includes the instructions too
-        total_duration = task_duration + getattr(self.config, "instructions_duration")
+        total_duration = task_duration
         
         return plan, total_duration
 
@@ -259,7 +242,7 @@ class BlockManager:
     def check_block_status(self) -> bool:
         """
         Check if block is completed.
-        - For dummy_data and rest: based on duration AND expected volumes.
+        - For dummy_data: based on duration AND expected volumes.
         - For tasks: based on presentation completion AND expected volumes.
         """
         try:
@@ -287,26 +270,6 @@ class BlockManager:
                     return True
                 return False
 
-    
-            # ---------------------------
-            # Rest block
-            # ---------------------------
-            if self.current_block.block_type == "rest":
-                elapsed = time.time() - self.block_start_time
-                min_rest = getattr(self.config, 'min_rest_s', 5.0)
-            
-                # Still in the minimum rest window — don't end the block yet
-                if elapsed < min_rest:
-                    return False
-            
-                # After min_rest, only end the rest block if agent has made a decision
-                if self.agent_decision_ready():
-                    self.logger.info("Minimum rest elapsed and agent decision ready — ending rest block.")
-                    return True
-                else:
-                    self.logger.info("Minimum rest elapsed, but agent decision not ready — continuing rest.")
-                    return False
-    
             # ---------------------------
             # Task blocks
             # ---------------------------
