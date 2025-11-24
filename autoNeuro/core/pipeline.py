@@ -275,7 +275,7 @@ class Pipeline:
                         f"[MAIN] Flushed leftover message before starting new task block: "
                         f"{flushed_msg.get('type')} (block_id={flushed_msg.get('block_id')})"
                     )
-            
+                
                 # ===========================================================
                 # START TASK BLOCK
                 # ===========================================================

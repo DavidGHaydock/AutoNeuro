@@ -13,8 +13,7 @@ import ants
 from typing import Tuple
 import nibabel as nib
 from nilearn import plotting
-from nilearn.masking import compute_epi_mask
-import scipy.ndimage as ndi
+from antspynet.utilities import brain_extraction
 
 from utils.error_handling import ErrorHandler
 
@@ -65,7 +64,7 @@ class FMRIProcessor(Preprocessor):
         Returns: tuple (img_vol, preproc_state_dict)
         """
         try:
-            self._log_info("Initialising fMRI preprocessing...")
+            self._log_info("[PROC] Initialising fMRI preprocessing...")
 
             # Prepare debug/QA dir
             results_dir = experiment_folder if experiment_folder is not None else base_dir
@@ -85,24 +84,22 @@ class FMRIProcessor(Preprocessor):
             stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
             self.stand_img_name = self._folder_image_checker(stand_image_directory)
 
-            # ----------------------------------------------------------------
-            # 1. Skull-strip the first volume
-            # ----------------------------------------------------------------
-            self._log_info("Skull stripping first EPI volume...")
-            brain_mask_np = self._quick_skull_strip(brain)
-            brain_mask_img = ants.from_numpy(brain_mask_np,
-                                             spacing=epi_first_vol.spacing,
-                                             direction=epi_first_vol.direction)
-            ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
-
+            
+            #self._log_info("Skull stripping first EPI volume...")
+            #brain_mask_np = self._quick_skull_strip(brain)
+            #brain_mask_img = ants.from_numpy(brain_mask_np,
+            #                                 spacing=epi_first_vol.spacing,
+            #                                 direction=epi_first_vol.direction)
+            #ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
+            
             # Save a QA of the skull-stripped volume (mask applied)
-            stripped_native = epi_first_vol * brain_mask_img
+            stripped_native = epi_first_vol #* brain_mask_img
             ants.image_write(stripped_native, os.path.join(debug_dir, "first_vol_stripped.nii.gz"))
-
+            
             # ----------------------------------------------------------------
             # 2. Register standard parcel mask into native skull stripped space
             # ----------------------------------------------------------------
-            parcel_in_native, img_vol = self._initialise_mask_in_native_space(
+            parcel_in_native, initial_vol = self._initialise_mask_in_native_space(
                 base_directory=base_dir,
                 brain=stripped_native.numpy(),
                 mask_name=self.mask_img_name,
@@ -110,22 +107,31 @@ class FMRIProcessor(Preprocessor):
                 save_dir=debug_dir
             )
 
+            
             # ----------------------------------------------------------------
             # 3. Apply brain mask to parcel mask to be sure of no overhang
             # ----------------------------------------------------------------
-            self._log_info("Combining brain mask with parcel mask...")
-            parcel_brain_native = parcel_in_native.numpy() * brain_mask_np
+            self._log_info("[PROC] Combining brain mask with parcel mask...")
+            parcel_brain_native = parcel_in_native.numpy()# * brain_mask_np
             parcel_brain_native_img = ants.from_numpy(
                 parcel_brain_native,
                 spacing=parcel_in_native.spacing,
                 direction=parcel_in_native.direction
             )
+            self._log_info(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
+            self._log_info(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
+            # Log information about the combined mask
+            self._log_info(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
+            self._log_info(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
+            unique_labels = np.unique(parcel_brain_native)
+            self._log_info(f"[PROC] Number of unique parcels (including 0): {len(unique_labels)}, unique values: {unique_labels}")
+
 
             # save out parcel mask in native space
-            ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
+            #ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
             ants.image_write(parcel_brain_native_img, os.path.join(debug_dir, "parcel_brain_mask_native.nii.gz"))
-            self._log_info("Saved brain and combined parcel masks in debug_registration/")
-
+            self._log_info("[PROC] Saved brain and combined parcel masks in debug_registration/")
+            
             # Save PNG overlay for QA
             png_path = os.path.join(debug_dir, "parcel_brain_mask_overlay.png")
             display = plotting.plot_roi(
@@ -138,7 +144,7 @@ class FMRIProcessor(Preprocessor):
             )
             display.savefig(png_path)
             display.close()
-            self._log_info(f"Saved mask overlay PNG: {png_path}")
+            self._log_info(f"[PROC] Saved mask overlay PNG: {png_path}")
             
             # Register to standard space for ROI extraction
             standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
@@ -157,9 +163,9 @@ class FMRIProcessor(Preprocessor):
                 "native_to_standard_transform": native_to_standard_reg
             }
             
-            masked_img_vol = self._apply_mask(img_vol, preproc_state)
+            masked_img_vol = self._apply_mask(initial_vol, preproc_state)
             
-            self._log_info("fMRI preprocessing initialised successfully")
+            self._log_info("[PROC] fMRI preprocessing initialised successfully")
             return masked_img_vol, preproc_state
         except Exception as e:
             self.error_handler.log_critical(e, "fMRI initialisation")
@@ -175,10 +181,10 @@ class FMRIProcessor(Preprocessor):
           - Applies mask.
         """
         try:
-            self._log_debug("Starting fMRI preprocessing...")
-    
+            self.logger.info("[PROC] Starting fMRI preprocessing...")
+            
             native_space_ref = preproc_state["native_space_ref"]
-    
+            
             # 1. Register incoming volume to native space
             registration = self._register_and_align_image(raw_data, native_space_ref, init_flag=0)
             
@@ -191,13 +197,13 @@ class FMRIProcessor(Preprocessor):
                 interpolator='nearestNeighbor'
             )
             vol_registered = vol_in_native.numpy()
-
+            
             # 4. Apply mask and return final volume
             masked_vol = self._apply_mask(vol_registered, preproc_state)
-            self._log_debug("fMRI preprocessing completed successfully")
-    
+            self.logger.info(f"[PROC] fMRI preprocessing completed on block with output shape {masked_vol.shape}" )
+            
             return masked_vol
-    
+        
         except Exception as e:
             self.error_handler.handle_error(e, "fMRI preprocessing")
             raise
@@ -205,20 +211,36 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # REGISTRATION
     # -------------------------------------------------------------------------
-    def _register_and_align_image(self, data_received: np.ndarray, fixed_bold: ants.ANTsImage, init_flag: bool) -> dict:
+    def _register_and_align_image(self, moving_data: np.ndarray, fixed_epi: ants.ANTsImage, init_flag: bool) -> dict:
         """
-        Register and align an image using ANTs.
-        Uses a more intensive registration for the initial volume.
+        Register moving_data (NumPy array) to fixed_epi (ANTs image).
+        If init_flag=1, use full SyNRA registration, else QuickRigid.
         """
         try:
-            moving = ants.from_numpy(data_received, spacing=fixed_bold.spacing, direction=fixed_bold.direction)
-            if init_flag == 1:
-                self._log_debug("Performing initial SyNRA registration...")
-                registration = ants.registration(fixed=fixed_bold, moving=moving, type_of_transform='SyNRA')
+            # Convert moving_data numpy array to ANTs image
+            moving_img = ants.from_numpy(
+                moving_data,
+                spacing=fixed_epi.spacing,
+                direction=fixed_epi.direction
+            )
+    
+            if init_flag:
+                self.logger.info("[PROC] Performing initial SyNRA registration...")
+                registration = ants.registration(
+                    fixed=fixed_epi,
+                    moving=moving_img,
+                    type_of_transform='SyNRA'
+                )
             else:
-                self._log_debug("Performing quick rigid registration...")
-                registration = ants.registration(fixed=fixed_bold, moving=moving, type_of_transform='QuickRigid')
+                self.logger.info("[PROC] Performing quick rigid registration...")
+                registration = ants.registration(
+                    fixed=fixed_epi,
+                    moving=moving_img,
+                    type_of_transform='QuickRigid'
+                )
+    
             return registration
+
         except Exception as e:
             self.error_handler.handle_error(e, "image registration")
             raise
@@ -228,19 +250,23 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     def _quick_skull_strip(self, volume: np.ndarray) -> np.ndarray:
         
-        self._log_info("Performing skull stripping with nilearn.compute_epi_mask...")
+        self.logger.info("[PROC] Performing skull stripping...")
+        
+        img = ants.from_numpy(volume)  # your 3D volume as ANTsImage
+        prob_mask = brain_extraction(img, modality="bold", verbose=True)
+        binary = ants.threshold_image(prob_mask, 0.5, 1.0)  # threshold to make mask
+        brain_mask = binary.numpy().astype(np.uint8)
+        
+        # Confirm binary
+        unique_vals = np.unique(brain_mask)
+        self.logger.info(f"[PROC] Skull-stripped mask unique values: {unique_vals}")
+        if set(unique_vals).issubset({0, 1}):
+            self.logger.info("[PROC] Mask confirmed binary.")
+        else:
+            self.logger.warning("[PROC] Mask contains unexpected values!")
+            
+        return brain_mask
     
-        img = nib.Nifti1Image(volume, np.eye(4))
-        mask_img = compute_epi_mask(img)
-        mask = mask_img.get_fdata().astype(bool)
-    
-        # Fill holes slice by slice
-        filled_mask = np.zeros_like(mask)
-        for z in range(mask.shape[2]):
-            filled_mask[:, :, z] = ndi.binary_fill_holes(mask[:, :, z])
-    
-        self._log_info("Skull stripping completed successfully")
-        return filled_mask.astype(np.uint8)
     
     # -------------------------------------------------------------------------
     # MASK APPLICATION
@@ -253,30 +279,46 @@ class FMRIProcessor(Preprocessor):
         either voxels or parcels depending on the mask type.
         """
         try:
+            self.logger.info(f"[MASK] Input volume shape: {volume_in.shape}")
+    
             in_flattened = volume_in.flatten().reshape(-1, 1)
+            self.logger.info(f"[MASK] Flattened input volume shape: {in_flattened.shape}")
+    
             mask = preproc_state["parcel_brain_mask_native"]
             mask_as_array = mask.numpy()
             mask_flattened = mask_as_array.flatten().reshape(-1, 1)
-
+            self.logger.info(f"[MASK] Mask shape: {mask_as_array.shape}, Flattened mask shape: {mask_flattened.shape}")
+    
             if preproc_state["mask_type"] == 'roi':
                 binary_indexes = np.where(mask_flattened == 1)[0]
+                self.logger.info(f"[MASK] ROI mask - number of voxels selected: {len(binary_indexes)}")
                 masked_volume_flat = in_flattened[binary_indexes]
+                self.logger.info(f"[MASK] Masked volume shape (ROI): {masked_volume_flat.shape}")
+    
             elif preproc_state["mask_type"] == 'parcellation':
                 unique_labels = np.unique(mask_flattened[mask_flattened > 0])
-            
-                # return mean per parcel
+                self.logger.info(f"[MASK] Parcellation mask - unique labels: {unique_labels}")
+    
                 masked_values = []
                 for label in unique_labels:
                     parcel_values = in_flattened[mask_flattened == label]
+                    self.logger.info(f"[MASK] Parcel {label} values shape: {parcel_values.shape}")
                     masked_values.append(parcel_values.mean())
+    
                 masked_volume_flat = np.array(masked_values).reshape(-1, 1)
+                self.logger.info(f"[MASK] Masked volume shape (parcellation): {masked_volume_flat.shape}")
+    
             else:
-                self._log_warning("No valid mask found, using unmasked volume")
+                self.logger.warning("[MASK] No valid mask found, using unmasked volume")
                 masked_volume_flat = in_flattened
+                self.logger.info(f"[MASK] Masked volume shape (unmasked fallback): {masked_volume_flat.shape}")
+    
             return masked_volume_flat
+    
         except Exception as e:
             self.error_handler.handle_error(e, "mask application")
             raise
+
 
     def _extract_roi_means(self, volume_in, roi_masks, preproc_state):
         """
@@ -298,60 +340,82 @@ class FMRIProcessor(Preprocessor):
     # -------------------------------------------------------------------------
     # PARCEL/ROI MASK INITIALISATION (standard → native)
     # -------------------------------------------------------------------------
-    def _initialise_mask_in_native_space(self, base_directory: str, brain: np.ndarray, mask_name: str, standard_name: str, save_dir: str) -> Tuple[ants.ANTsImage, np.ndarray]:
-        """
-        Register standard space image and mask into native EPI space.
-        Returns the warped mask and the first volume as an ANTs image.
-        """
-        try:
-            self._log_info("Initialising mask in native space...")
 
-            # Load mask image
-            mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
-            mask_img = ants.image_read(os.path.join(mask_image_directory, self.mask_img_name))
-            
-            # load standard image
-            stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
-            standard_img = ants.image_read(os.path.join(stand_image_directory, self.stand_img_name))
-            
-            # Register to native space
-            initial_volume = ants.from_numpy(brain, direction=standard_img.direction, spacing=standard_img.spacing)
-            native_to_standard_reg = self._register_and_align_image(brain, standard_img, init_flag=1)
-            maskWarped = ants.apply_transforms(
-                fixed=initial_volume,
-                moving=mask_img,
-                transformlist=native_to_standard_reg['invtransforms'],
-                interpolator='nearestNeighbor'
-            )
 
-            native_img_path = os.path.join(save_dir, "native_reference.nii.gz")
-            mask_img_path_out = os.path.join(save_dir, "mask_in_native_space.nii.gz")
-            ants.image_write(initial_volume, native_img_path)
-            ants.image_write(maskWarped, mask_img_path_out)
+    def _initialise_mask_in_native_space(
+            self, 
+            base_directory: str, 
+            brain: np.ndarray, 
+            mask_name: str, 
+            standard_name: str, 
+            save_dir: str
+        ) -> Tuple[ants.ANTsImage, ants.ANTsImage]:
+            """
+            Register a standard space mask into native EPI space.
+            Returns:
+                - maskWarped: ANTs image of the mask in native space
+                - initial_volume: ANTs image of the first native EPI volume
+            """
+            try:
+                self._log_info("Initialising mask in native space...")
+        
+                # Load mask image
+                mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
+                mask_img = ants.image_read(os.path.join(mask_image_directory, mask_name))
+        
+                # Load standard image
+                stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
+                standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
+        
+                # Convert brain to ANTs image (native space)
+                initial_volume = ants.from_numpy(brain, spacing=standard_img.spacing, direction=standard_img.direction)
 
-            self._log_info(f"Saved native reference: {native_img_path}")
-            self._log_info(f"Saved warped mask: {mask_img_path_out}")
+                # 2. deformable registration (fine alignment)
+                self._log_info("Performing deformable registration...")
+                deform_reg = ants.registration(
+                    fixed=initial_volume,
+                    moving=standard_img,
+                    type_of_transform='SyN'
+                )
+        
+                # Warp the mask using the same transforms (standard → native)
+                maskWarped = ants.apply_transforms(
+                    fixed=initial_volume,
+                    moving=mask_img,
+                    transformlist=deform_reg['fwdtransforms'],  # standard → native
+                    interpolator='nearestNeighbor'
+                )
+        
+                # Save outputs
+                native_img_path = os.path.join(save_dir, "native_reference.nii.gz")
+                mask_img_path_out = os.path.join(save_dir, "mask_in_native_space.nii.gz")
+                ants.image_write(initial_volume, native_img_path)
+                ants.image_write(maskWarped, mask_img_path_out)
+        
+                self._log_info(f"Saved native reference: {native_img_path}")
+                self._log_info(f"Saved warped mask: {mask_img_path_out}")
+        
+                # Save overlay for QA
+                png_path = os.path.join(save_dir, "mask_registration_overlay.png")
+                display = plotting.plot_roi(
+                    roi_img=mask_img_path_out,
+                    bg_img=native_img_path,
+                    title="Mask registered from standard → native space",
+                    display_mode='ortho',
+                    draw_cross=False,
+                    cmap='tab20'
+                )
+                display.savefig(png_path)
+                display.close()
+                self._log_info(f"Saved mask registration overlay PNG: {png_path}")
+        
+                self._log_info("Mask initialization completed successfully")
+                return maskWarped, initial_volume
+        
+            except Exception as e:
+                self.error_handler.handle_error(e, "mask initialization")
+                raise
 
-            # Save PNG overlay
-            png_path = os.path.join(save_dir, "mask_registration_overlay.png")
-            display = plotting.plot_roi(
-                roi_img=mask_img_path_out,
-                bg_img=native_img_path,
-                title="Mask registered from standard → native space",
-                display_mode='ortho',
-                draw_cross=False,
-                cmap='tab20'
-            )
-            display.savefig(png_path)
-            display.close()
-
-            self._log_info(f"Saved mask registration overlay PNG: {png_path}")
-            self._log_info("Mask initialization completed successfully")
-            return maskWarped, initial_volume.numpy()
-
-        except Exception as e:
-            self.error_handler.handle_error(e, "mask initialization")
-            raise
 
     def _detect_mask_type(self, mask_img):
         """
@@ -361,11 +425,12 @@ class FMRIProcessor(Preprocessor):
     
         data = mask_img.numpy()
         unique_vals = np.unique(data[data > 0])  # ignore zeros
-        self._log_info(f"Mask unique nonzero values: {unique_vals}")
     
         if len(unique_vals) == 1:
+            self._log_info("[PROC] Detected mask type ROI")
             return "roi"
         else:
+            self._log_info("[PROC] Detected mask type Parcellation")
             return "parcellation"
 
     # -------------------------------------------------------------------------

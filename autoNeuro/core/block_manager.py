@@ -53,7 +53,7 @@ class BlockManager:
     # ============================================================
     # BLOCK LIFECYCLE
     # ============================================================
-
+    
     def start_new_block(self, block_type: str, task_name: str = None) -> None:
         """Start a new block and present using PresentationManager."""
         try:
@@ -62,12 +62,12 @@ class BlockManager:
                 self.current_block.end_time = time.time()
                 self._log_block_completion()
                 self.blocks.append(self.current_block)
-    
+                
             # -------------------------------------------------------------
             # Assign a unique block_id
             # -------------------------------------------------------------
             block_id = len(self.blocks) + 1
-    
+            
             # -------------------------------------------------------------
             # Create the new block
             # -------------------------------------------------------------
@@ -77,9 +77,9 @@ class BlockManager:
                 task_name=task_name,
                 start_time=None  # will be set below after plan send
             )
-    
+            
             self.logger.info(f"\n=== Starting new {block_type} block (block_id={block_id}) ===")
-    
+            
             # -------------------------------------------------------------
             # Handle block type logic
             # -------------------------------------------------------------
@@ -89,8 +89,7 @@ class BlockManager:
                 self._send_presentation_plan(plan, block_id)
                 self.block_start_time = time.time()
                 self.current_block.start_time = self.block_start_time
-    
-    
+                
             elif block_type == 'task':
                 self.logger.info(f"Task: {task_name}")
                 try:
@@ -107,12 +106,12 @@ class BlockManager:
                         self.error_handler.log_warning(f"Could not find task parameters for {task_name}")
                 except Exception as e:
                     self.error_handler.handle_error(e, "task presentation")
-            
+                    
             else:
                 error_msg = f"Invalid block type '{block_type}' passed to BlockManager.start_new_block()."
                 self.error_handler.log_critical(ValueError(error_msg), "block start")
                 raise ValueError(error_msg)
-    
+                
             if duration is not None:
                 
                 if block_type == 'task':
@@ -125,9 +124,9 @@ class BlockManager:
                     self.current_block.expected_volumes = expected_TRs
                 
                 self.logger.info(f"Expecting ~{expected_TRs} volumes for this {block_type} block (block_id={block_id}).")
-    
+                
             self.logger.info("=====================================")
-    
+            
         except Exception as e:
             self.error_handler.handle_error(e, "block start")
 

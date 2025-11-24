@@ -21,6 +21,8 @@ import time
 import traceback
 from typing import List, Optional, Callable
 import logging
+import tempfile
+import os
 
 from io import BytesIO
 
@@ -220,29 +222,40 @@ class PresentationRenderer:
     def __init__(self, window):
         self.window = window
         self.sprite = None
+        self.current_stim_id = None  # track which stimulus is displayed
 
     def draw(self, state: str, data: Optional[dict]):
-        """
-        Draws the appropriate content for the current state.
-        - If stimulus data is present, tries to display it as an image.
-        - Otherwise, displays state-specific text.
-        """
         self.window.clear()
 
         if state == 'stimulus' and data and data.get('stimulus_data'):
-            try:
-                # Convert bytes to a Pyglet image and display it centered
-                image_stream = BytesIO(data.get('stimulus_data'))
-                image = pyglet.image.load('_', file=image_stream)
-                self.sprite = pyglet.sprite.Sprite(image)
-                self.sprite.x = (self.window.width - self.sprite.width) // 2
-                self.sprite.y = (self.window.height - self.sprite.height) // 2
+            stim_id = id(data.get('stimulus_data'))  # or some unique identifier
+            if self.current_stim_id != stim_id:
+                self.current_stim_id = stim_id
+                try:
+                    image_bytes = data.get('stimulus_data')
+                    image_stream = BytesIO(image_bytes)
+            
+                    header = image_bytes[:6]
+                    if header[:3] == b'GIF':
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".gif") as tmp:
+                            tmp.write(image_bytes)
+                            tmp_path = tmp.name
+                        animation = pyglet.image.load_animation(tmp_path)
+                        self.sprite = pyglet.sprite.Sprite(animation)
+                        os.remove(tmp_path)
+                    else:
+                        image = pyglet.image.load('_', file=image_stream)
+                        self.sprite = pyglet.sprite.Sprite(image)
+
+                    # Center the sprite
+                    self.sprite.x = (self.window.width - self.sprite.width) // 2
+                    self.sprite.y = (self.window.height - self.sprite.height) // 2
+                except Exception as e:
+                    self._draw_text(f"Error displaying stimulus: {e}", font_size=32)
+
+            if self.sprite:
                 self.sprite.draw()
-            except Exception as e:
-                # If image rendering fails, show an error message
-                self._draw_text(f"Error displaying stimulus: {e}", font_size=32)
         else:
-            # Display state-appropriate text label
             label_text, font_size = self._label_for_state(state, data)
             self._draw_text(label_text, font_size)
 

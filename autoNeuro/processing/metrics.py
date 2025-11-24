@@ -10,6 +10,8 @@ from typing import List
 import numpy as np
 import time
 from pathlib import Path
+from scipy.stats import t as t_dist
+from scipy.stats import norm
 
 from core.data_structures import Block
 
@@ -37,7 +39,7 @@ class MetricsCalculator:
         try:
             data = np.squeeze(np.stack([dp.data for dp in block.data_points]))
             metadata = getattr(block, "metadata", None)
-
+            
             if data is None or data.size == 0: 
                 self.logger.error("Cannot compute metric on empty data, returning NaN.")
                 return np.nan 
@@ -110,26 +112,39 @@ class MetricsCalculator:
                 region_a = data[:, 0]
                 region_b = data[:, 1]
                 
-            # 1. Convert each to % signal change to reduce TSNR
-            region_a_rel = (region_a - np.mean(region_a)) / np.mean(region_a)
-            region_b_rel = (region_b - np.mean(region_b)) / np.mean(region_b)
-            
-            # 2. Compute the difference signal (contrast)
-            diff_signal = region_a_rel - region_b_rel
-                
             if design_matrix is None:
-                 self.logger.warning("No design matrix provided; using constant-only model.")
-                 task_reg = np.zeros_like(diff_signal)
+                 print('NO DESIGN MATRIX PROVIDED.')
             else:
-                 task_reg = design_matrix[:, 0] if design_matrix.ndim == 2 else design_matrix
+                 task_regr = design_matrix[:, 0] if design_matrix.ndim == 2 else design_matrix
 
             # design matrix 
-            X = np.column_stack([np.ones_like(task_reg), task_reg])
+            X = np.column_stack([np.ones_like(task_regr), task_regr])
             # apply linear regression, isolate the first regressor - the stimulus
-            betas, *_ = np.linalg.lstsq(X, diff_signal, rcond=None)
-            beta_task = betas[1] # second coefficient corresponds to task regressor
             
-            return beta_task
+            betas_a, *_ = np.linalg.lstsq(X, region_a, rcond=None)
+            residuals_a = region_a - X @ betas_a
+            sigma2_a = np.sum(residuals_a**2) / (len(region_a) - X.shape[1])
+            cov_a = sigma2_a * np.linalg.inv(X.T @ X)
+            t_a = betas_a[1] / np.sqrt(cov_a[1, 1])
+
+            
+            betas_b, *_ = np.linalg.lstsq(X, region_b, rcond=None)
+            residuals_b = region_b - X @ betas_b
+            sigma2_b = np.sum(residuals_b**2) / (len(region_b) - X.shape[1])
+            cov_b = sigma2_b * np.linalg.inv(X.T @ X)
+            t_b = betas_b[1] / np.sqrt(cov_b[1, 1])
+            
+            
+            df_a = len(region_a) - X.shape[1]
+            df_b = len(region_b) - X.shape[1]
+            
+            # convert each t to z
+            z_a = norm.ppf(t_dist.cdf(t_a, df=df_a))
+            z_b = norm.ppf(t_dist.cdf(t_b, df=df_b))
+
+            metric = z_a - z_b
+            
+            return metric
         
         except Exception as e:
             self.error_handler.handle_error(e, "two-region GLM difference")

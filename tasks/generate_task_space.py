@@ -8,7 +8,6 @@ Self-configuring task space generator (updated with:
 
 import itertools
 import random
-import shutil
 import json
 import numpy as np
 from pathlib import Path
@@ -24,34 +23,36 @@ STIMULUS_ROOT = Path("stimuli")
 OUTPUT_ROOT   = Path("generated_test")
 
 dimension_config = {
-    "modality_weight": {
+    "task_dimension": {
         "type": "stimulus",
-        "levels": ["visual", "auditory"]
-    },
-    "emotional_intensity": {
-        "type": "stimulus",
-        "levels": ["neutral", "emotional"]
-    },
-    "cognitive_load": {
-        "type": "task",
-        "levels": ["target_detection", "1-back", "2-back"]
-    }
+        "levels": ["fast_tap", "slow_tap", "rest", "low_opac_checker", "high_opac_checker"]
+        }
 }
+
+STIMULUS_BLOCK_INSTRUCTIONS = {
+    "fast_tap": "Tap with your right index finger at a FAST pace.",
+    "slow_tap": "Tap with your right index finger at a SLOW pace.",
+    "rest": "This is a rest block. Keep still.",
+    "low_opac_checker": "Focus on the fixation cross in the centre of the screen.",
+    "high_opac_checker": "Focus on the fixation cross in the centre of the screen."
+}
+
 
 axis_limits = [-1, 1]
 
-N_STIMULUS_PER_BLOCK = 10
-N_VARIANTS_PER_TASK_COMBO = 4
-INSTRUCTION_DURATION_S = 10
+N_STIMULUS_PER_BLOCK = 1
+N_VARIANTS_PER_TASK_COMBO = 1
+INSTRUCTION_DURATION_S = 4
 
 N_AUDIO_REPEATS = 1 # for any audio stimuli
 
 TARGET_RATIO = 0.2
-DEFAULT_VISUAL_STIMULUS_DURATION = 2.0 # visual only
+DEFAULT_VISUAL_STIMULUS_DURATION = 12.0 # visual only
 
 DEFAULT_ISI = 1.0
 
 ISI_JITTER_RANGE = (-0.3, 0.3) # RANGE AROUND THE DEFAULT ISI
+
 TR = 1.0  # seconds per volume
 
 # Drift regressors (polynomial baseline terms)
@@ -59,11 +60,10 @@ ADD_DRIFT_TERMS = True     # set False to disable
 DRIFT_POLY_DEGREE = 2      # 0=intercept only, 1=+linear, 2=+quadratic, etc.
 STANDARDIZE_DESIGN = True  # z-score non-constant columns for numeric stability
 
-
-
 # ============================================================
 # TASK SEQUENCE GENERATION FUNCTIONS
 # ============================================================
+
 
 def generate_target_detection_sequence(stimuli, target_ratio):
     """Target detection: press when the same stimulus as the FIRST appears again."""
@@ -113,18 +113,8 @@ def generate_two_back_sequence(stimuli, target_ratio):
 
 # Each task label now includes a function + instructions text
 TASK_FUNCTIONS = {
-    "target_detection": {
-        "function": generate_target_detection_sequence,
-        "instructions": "Press the button when the same stimulus as the first appears again."
-    },
-    "1-back": {
-        "function": generate_one_back_sequence,
-        "instructions": "Press the button when the same stimulus repeats immediately after itself."
-    },
-    "2-back": {
-        "function": generate_two_back_sequence,
-        "instructions": "Press the button when the current stimulus matches the one two before."
-    },
+    
+
 }
 
 
@@ -276,11 +266,16 @@ def get_stimulus_duration(stim_file: Path, default_duration: float) -> float:
 # ============================================================
 
 def generate_task_space():
+    
+    # make the output directory if it doesn't exist
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 
+    # get the list of dimension names from the user declared "dimension_config" 
+    # - PARAMETER SPACE is a standardising wrapper for the user config
     dimension_names = list(PARAMETER_SPACE.keys())
     dimension_ids = [f"dimension_{i+1}" for i in range(len(dimension_names))]
 
+    # initialise the task space info
     task_index_entries = []
     task_space_summary = {
         "dimensions": dimension_ids,
@@ -288,42 +283,78 @@ def generate_task_space():
         "tasks": []
     }
 
+    # makes every combination of the dimensions possible in a list of tuples
     combo_iter = list(itertools.product(*PARAMETER_SPACE.values()))
+    
+    # for each point (combination) in the task parameter space
+    label_map = dict(zip(dimension_ids, dimension_names))
 
+    # for each point in the task space
     for combo in combo_iter:
-        label_map = dict(zip(dimension_ids, dimension_names))
+        
+        # value_map: for this combo, map each dimension id -> chosen point/value
+        # e.g. {"dimension_1": -1.0, "dimension_2": 0.0}
         value_map = dict(zip(dimension_ids, combo))
 
+
+        # We'll collect stimulus folder parts here (to build the path under STIMULUS_ROOT)
         folder_labels = []
+        
+        # Task-level metadata: if a dimension defines the task (instructions/function), fill these
         task_function = None
         task_label = None
         task_instructions = ""
 
-        # Identify what this combo means
-        for dim_id, dim_name in zip(dimension_ids, dimension_names):
+        # Identify what this combo actually *means*:
+        # - for stimulus-type dimensions: collect the folder label(s)
+        # - for task-type dimensions: look up the TASK_FUNCTIONS entry (function + instructions)
+        for dim_id, dim_name in label_map.items():
+            
+            # val is the numeric/coordinate value for this dimension at the current point
             val = value_map[dim_id]
+            
+            # Convert that numeric value to the corresponding label (e.g. -1.0 -> "fast_tap")
             label = STIMULUS_MAPPING[dim_name][val]
+
+            # Find whether this dimension names a stimulus folder or a task spec
             dim_type = dimension_config[dim_name]["type"]
 
+            # if we're looking at a stimulus dimension
             if dim_type == "stimulus":
+                # add this label to the list of folder parts (used to find stimulus files)
                 folder_labels.append(label)
+                
+            # if we're looking at a task dimension
             elif dim_type == "task":
+                # get task info from the TASK_FUNCTIONS config if you're using task dimensions
                 task_label = label
                 entry = TASK_FUNCTIONS.get(label, {})
                 task_function = entry.get("function")
                 task_instructions = entry.get("instructions", "")
+            
+        # determine instructions
+        if task_label:  # normal case: a task dimension exists
+            task_instructions = TASK_FUNCTIONS.get(task_label, {}).get("instructions", "")
+        else:  # edge case: only stimulus dimensions
+            # pick first folder label as representative, or decide on logic for multiple stimulus dims
+            stimulus_label = folder_labels[0]
+            task_instructions = STIMULUS_BLOCK_INSTRUCTIONS.get(stimulus_label, "")
+
 
         # Locate stimulus directory
         stim_dir = STIMULUS_ROOT.joinpath(*folder_labels)
         if not stim_dir.exists():
             raise FileNotFoundError(f"Stimulus folder not found: {stim_dir}")
 
+        # get the files from the stimulus directory
         all_stimulus_files = sorted(stim_dir.glob("*"))
         if not all_stimulus_files:
             raise ValueError(f"No stimulus files found in: {stim_dir}")
 
+        # identify if its an audio or visual stimulus based on the file type in the target folder
         task_type = detect_task_type(all_stimulus_files)
 
+        # make however many variants of the given task space point based on user input
         for variant_idx in range(1, N_VARIANTS_PER_TASK_COMBO + 1):
             task_id = "_".join(folder_labels + ([task_label] if task_label else []))
             variant_id = f"{task_id}_variant_{variant_idx}"
@@ -333,33 +364,32 @@ def generate_task_space():
             base_count = min(N_STIMULUS_PER_BLOCK, len(all_stimulus_files))
             stimulus_files = random.sample(all_stimulus_files, base_count)
 
+            # --- CALL TASK FUNCTION (if any) to build the sequence ---
             if callable(task_function):
                 sequence, target_indices = task_function(stimulus_files, TARGET_RATIO)
             else:
                 sequence = stimulus_files
                 target_indices = []
 
-            copied_files = []
-            for i, stim_file in enumerate(sequence, start=1):
-                dest = task_output_dir / f"{variant_id}_stimulus_{i:03d}{stim_file.suffix}"
-                shutil.copy(stim_file, dest)
-                copied_files.append(dest)
+            # IMPORTANT CHANGE: do NOT copy the files. Keep references to the original source files.
+            # 'sequence' is a list of Path objects pointing at files under STIMULUS_ROOT.
+            referenced_files = [Path(f) for f in sequence]
 
-            # get the duration of the sound file, otherwise just use defaultß
+            # get the duration of the source file (or default)
             stimulus_durations = [
-                get_stimulus_duration(f, DEFAULT_VISUAL_STIMULUS_DURATION) for f in copied_files
+                get_stimulus_duration(f, DEFAULT_VISUAL_STIMULUS_DURATION) for f in referenced_files
             ]
 
-            isis = [round(DEFAULT_ISI + random.uniform(*ISI_JITTER_RANGE), 3) for _ in range(len(copied_files))]
+            isis = [round(DEFAULT_ISI + random.uniform(*ISI_JITTER_RANGE), 3) for _ in range(len(referenced_files))]
 
             onsets = []
             current_time = 0.0
             for isi, dur in zip(isis, stimulus_durations):
                 onsets.append(current_time)
                 current_time += dur + isi
-            
+
             total_duration = current_time
-            
+
             # Add instruction duration at the start of the task
             onsets = [t + INSTRUCTION_DURATION_S for t in onsets]
             total_duration += INSTRUCTION_DURATION_S
@@ -373,26 +403,29 @@ def generate_task_space():
                 drift_poly_degree=DRIFT_POLY_DEGREE,
                 standardize=STANDARDIZE_DESIGN,
             )
-            
+
             design_matrix_out_path = task_output_dir / "design_matrix.npy"
             stim_onsets_out_path = task_output_dir / "stim_onsets.npy"
-            
+
             np.save(design_matrix_out_path, design_matrix)
             np.save(stim_onsets_out_path, np.array(onsets))
 
 
             # =========================
-            # Metadata (clean + rich)
+            # Metadata (reference source files rather than copies)
             # =========================
             metadata = {
                 "task_id": task_id,
                 "variant_id": variant_id,
                 "type": task_type,
                 "instructions": task_instructions,
-                "instruction_duration": INSTRUCTION_DURATION_S,
-                "sequence": [f.stem for f in copied_files],
-                "sequence_length": len(copied_files),
-                "stimulus_files": [str(f) for f in copied_files],
+                "instructions_duration": INSTRUCTION_DURATION_S,
+                # reference the source files (relative paths as strings)
+                "sequence": [str(f) for f in referenced_files],
+                "stimulus_files": [str(f) for f in referenced_files],
+                "sequence_length": len(referenced_files),
+                # also include absolute paths for clarity
+                "sequence_absolute": [str(f.resolve()) for f in referenced_files],
                 "stimulus_source": str(stim_dir),
                 "stimulus_durations": stimulus_durations,
                 "isis": isis,
@@ -436,6 +469,7 @@ def generate_task_space():
         json.dump(task_space_summary, f, indent=2)
     
     print(f"✅ Task space generation complete. Total tasks: {len(task_index_entries)}")
+
 
 
 # ============================================================

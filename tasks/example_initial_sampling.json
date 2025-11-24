@@ -1,1 +1,1 @@
-{  "tasks": [      "visual_emotional_2-back",      "visual_neutral_target_detection"      ]}
+{  "tasks": [      "high_opac_checker",      "rest",      "slow_tap",      "fast_tap",      "low_opac_checker"      ]}

@@ -94,9 +94,8 @@ class BayesianOptimiser:
         self.kernel_type = bo_config['kernel_type']
         self.kernel_nu = bo_config['kernel_nu']
         self.white_noise = bo_config['white_noise']
-        # Length scale bounds - more conservative than before to prevent overfitting
-        # (Previous: 1e-2 to 50.0 was too wide, calculated bounds 0.3-0.6 might be too restrictive)
-        self.kernel_length_scale_bounds = (0.1, 1.0)  # Conservative bounds for 3D task space
+
+        self.kernel_length_scale_bounds = bo_config['kernel_length_scale_bounds']
         
         # Task space analysis
         self._analyse_task_space()

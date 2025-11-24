@@ -153,7 +153,7 @@ class DataAcquisition:
                                     "block_id": block_id
                                 })
                 
-                                preprocessor = FMRIProcessor(logger=None)
+                                preprocessor = FMRIProcessor(logger=logger)
                                 is_initialised = False
                                 control_pipe.send({"type": "mode", "value": "task", "block_id": block_id})
                 
