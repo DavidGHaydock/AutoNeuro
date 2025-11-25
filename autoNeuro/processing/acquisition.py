@@ -71,6 +71,20 @@ def _preprocessing_worker(preprocess_pipe, scanner_pipe, config, experiment_fold
         msg = preprocess_pipe.recv()
         if msg is None or msg.get("type") == "done":
             break
+
+        # PASS DUMMY ACK TO MAIN (no processing, just relay)
+        if msg.get("type") == "dummy_ack":
+            logger.info("[PreprocessingWorker] Forwarding dummy_ack to main.")
+            scanner_pipe.send(msg)
+            continue
+
+        # FORWARD MODE CONFIRMED MESSAGES TOO
+        if msg.get("type") == "mode_confirmed":
+            logger.info("[PreprocessingWorker] Forwarding mode_confirmed to main.")
+            scanner_pipe.send(msg)
+            continue
+
+        # PROCESS ONLY REAL VOLUMES IN TASK MODE
         if msg.get("type") == "raw":
             volume_idx = msg.get("volume_idx")
             block_id = msg.get("block_id")
