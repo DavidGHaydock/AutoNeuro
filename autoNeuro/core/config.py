@@ -12,7 +12,7 @@ import json
 class Config:
     # Core experiment parameters
     modality: str = "fmri"
-    offline_mode: bool = True
+    offline_mode: bool = False
     base_dir: str = "."
     
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
