@@ -17,8 +17,8 @@ from logging.handlers import QueueHandler
 def _acquisition_worker(config, preprocess_pipe, logger, experiment_folder):
     """
     Acquires slices from Gadgetron and sends full volumes via pipe.
+    Sends dummy_ack instead of raw data during dummy blocks.
     """
-    # Logging setup for acquisition worker
     logger = setup_child_process_logger(
         logs_dir=experiment_folder,
         logger_name="AcquisitionProcess",
@@ -30,22 +30,38 @@ def _acquisition_worker(config, preprocess_pipe, logger, experiment_folder):
     slice_idx = 0
     volume_idx = 0
     block_id = 0
+    mode = "task"  # Default to "task" - you may track mode externally!
 
     def process_gadgetron_data(gadgetron_link):
-        nonlocal image3d, slice_idx, volume_idx
+        nonlocal image3d, slice_idx, volume_idx, mode, block_id
         logger.info("[AcquisitionWorker] Listening for scanner data...")
         for item in gadgetron_link:
             image3d[:, :, slice_idx] = item.data.squeeze()
             if slice_idx == dimensions[2] - 1:
                 volume_idx += 1
-                logger.info(f"[AcquisitionWorker] Sending volume {volume_idx}")
-                preprocess_pipe.send({
-                    "type": "raw",
-                    "data": np.copy(image3d),   # send full volume
-                    "volume_idx": volume_idx,
-                    "block_id": block_id,
-                    "mode": "task"
-                })
+
+                # -- MODE LOGIC START --
+                # Here you can add checks, e.g., poll a pipe for block mode, or use a list of dummy indices, etc.
+                # For demonstration, let's say you alternately switch dummy/task.
+                if mode == "dummy":
+                    logger.info(f"[AcquisitionWorker] Sending dummy_ack for volume {volume_idx}")
+                    preprocess_pipe.send({
+                        "type": "dummy_ack",
+                        "volume_idx": volume_idx,
+                        "block_id": block_id,
+                        "mode": "dummy"
+                    })
+                else:  # mode == "task"
+                    logger.info(f"[AcquisitionWorker] Sending raw volume {volume_idx}")
+                    preprocess_pipe.send({
+                        "type": "raw",
+                        "data": np.copy(image3d),
+                        "volume_idx": volume_idx,
+                        "block_id": block_id,
+                        "mode": "task"
+                    })
+                # -- MODE LOGIC END --
+
                 image3d = np.zeros(dimensions)
                 slice_idx = 0
             else:
