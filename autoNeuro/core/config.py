@@ -34,9 +34,9 @@ class Config:
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
-    tr_in_seconds: Optional[float] = 1.0
+    tr_in_seconds: Optional[float] = 1.25
     n_dummy_seconds: Optional[int] = 8
-    image_dimensions: tuple = (64, 64, 32)
+    image_dimensions: tuple = (64, 64, 40)
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)

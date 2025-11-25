@@ -13,7 +13,6 @@ import ants
 from typing import Tuple
 import nibabel as nib
 from nilearn import plotting
-from antspynet.utilities import brain_extraction
 
 from utils.error_handling import ErrorHandler
 

@@ -171,14 +171,13 @@ class Pipeline:
 
             # loop until we get the numbeer of dummy values expected
             while received_dummies < expected_dummies:
-                self.logger.info("Sending 'dummy' signal to acquisition process...")
+                self.logger.info(f"[MAIN] RECEIVED DUMMIES {received_dummies}/{expected_dummies}. DUMMY_DONE IS {dummy_done} ")
                 # sends a block id to the acquisition process that labels the given volume as a dummy volume
                 self.control_parent.send({
                     "command": "dummy",
                     "block_id": self.block_manager.current_block.block_id
                 })
-                
-                # wait for acknowledgement of dummies coming through the pipe
+
                 msg = self.conn1.recv()
                 if isinstance(msg, dict) and msg.get("type") == "dummy_ack":
                     
@@ -191,6 +190,9 @@ class Pipeline:
                     # add to  counter for number of dummies. Breaks out of loop when we get the expected number
                     received_dummies += 1
                     self.logger.info(f"[MAIN] Received dummy ack: block_id={block_id}, volume_idx={vol_idx} ({received_dummies}/{expected_dummies})")
+
+                elif isinstance(msg, dict) and msg.get("type") == 'mode':
+                    continue
                 else:
                     self.logger.error(f"Unexpected acquisition response during dummy block: {msg}")
                     break
@@ -201,8 +203,12 @@ class Pipeline:
                 if self.block_manager.check_block_status():
                     self.complete_block()
                     dummy_done = True
-            
-            
+
+                    self.control_parent.send({
+                        'command': 'start_task',
+                        'block_id': self.block_manager.current_block.block_id
+                    })
+
             # ===========================================================
             # TASK LOOP
             # ===========================================================
@@ -217,6 +223,7 @@ class Pipeline:
 
             # loop until we've done the number of task blocks set in the config
             while total_task_blocks is None or task_blocks_completed < total_task_blocks:
+
                 
                 # ===========================================================
                 # CHECK FOR QUIT SIGNAL
@@ -259,8 +266,7 @@ class Pipeline:
                                                           agent_logger=self.agent_logger,
                                                           burn_in=False
                                                           )
-                        
-                        
+
                     else:
                         # Still in dummy or waiting phase
                         self.logger.info("[MAIN] Waiting for dummy phase to complete before task selection.")
