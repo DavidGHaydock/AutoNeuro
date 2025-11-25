@@ -248,6 +248,8 @@ class BlockManager:
             if self.current_block is None:
                 self.logger.warning("No current block when checking status.")
                 return False
+            
+            self.logger.info('[MAIN] Checking block status...')
     
             elapsed = time.time() - self.block_start_time
             received_vols = len(self.current_block.data_points)
@@ -263,9 +265,9 @@ class BlockManager:
             # Dummy data block
             # ---------------------------
             if self.current_block.block_type == "dummy_data":
-                expected_volumes = getattr(self.config, 'n_dummy_volumes', 8)
-                if len(self.current_block.data_points) >= expected_volumes:
-                    self.logger.info("Dummy data block completed by volume count.")
+                self.logger.info('[MAIN] Checking status of dummy block...')
+                if len(self.current_block.data_points) >= expected_vols:
+                    self.logger.info("[MAIN] Status check returns TRUE!")
                     return True
                 return False
 
