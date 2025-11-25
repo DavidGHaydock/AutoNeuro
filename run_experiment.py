@@ -4,7 +4,7 @@ entry point for running the Automatic Neuroscientist.
 
 This script will:
 1. Load the configuration
-2. Initialize the pipeline
+2. Initialise the pipeline
 3. Run the experiment
 
 To modify settings, edit the config.py file in the autoNeuro/core directory.

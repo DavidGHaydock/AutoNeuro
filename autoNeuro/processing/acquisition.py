@@ -55,14 +55,14 @@ class DataAcquisition:
             # Wait for the first volume for user defined max wait time
             if wait([self.scanner_pipe], timeout=self.config.max_wait_time):
                 self.logger.info("Waiting for initial volume...")
-
+                
                 # when it is received
                 msg = self.scanner_pipe.recv()
-
+                
                 # Expect a dict: {type: "dummy_ack"} or {type: "processed", data: ...}
                 if msg is None:
                     raise ConnectionError("Failed to receive initial data from scanner.")
-
+                    
                 if isinstance(msg, dict) and msg.get("type") == "processed":
                     self.is_connected = True
                     self.logger.info("Scanner connection established successfully.")
@@ -76,36 +76,36 @@ class DataAcquisition:
                     raise ConnectionError("Unrecognized message from scanner process.")
             else:
                 raise TimeoutError(f"Timeout waiting for initial data after {self.config.max_wait_time}s")
-
+                
         except Exception as e:
             self.error_handler.handle_error(e, "scanner connection establishment")
             return None
-
+        
     def _handle_data_stream_with_block_control(self, scanner_pipe, control_pipe, logs_folder, log_queue):
         """
         Handles incoming data from the scanner pipe and block control messages.
         Starts in 'dummy' mode, switches to 'task' mode when instructed.
         Waits forever for the first volume, never exits until 'shutdown' command.
         """
-
+        
         block_id = 0
-
+        
         # --- Set up proper child process logging ---
         logger = setup_child_process_logger(
             logs_dir=logs_folder,
             logger_name="AcquisitionProcess",
             add_console_handler=False  # don't print to child's console
         )
-
+        
         # Add a QueueHandler to send logs back to the parent process
         if log_queue is not None:
             qh = QueueHandler(log_queue)
             qh.setLevel(logging.INFO)
             logger.addHandler(qh)
-
+            
         self.logger = logger
         self.logger.info("[Acquisition] Child process logger initialized and connected to parent QueueListener.")
-
+        
         try:
             preprocessor = None
             preproc_state = None
@@ -113,7 +113,7 @@ class DataAcquisition:
             mode = "dummy"
             scan_start_time = None
             volume_idx = 0
-
+            
             # --- Choose appropriate generator ---
             if self.config.offline_mode:
                 self.logger.info("[Acquisition] Using OFFLINE volume generator")
@@ -122,9 +122,9 @@ class DataAcquisition:
                 self.logger.info("[Acquisition] Using ONLINE volume generator (Gadgetron)")
                 volume_iter = self._online_volume_generator_threaded()
             self.logger.info("[Acquisition] Acquisition loop started in DUMMY mode.")
-
+            
             first_volume_received = False
-
+            
             while True:
                 # --- 1️ Always check for control commands FIRST ---
                 got_command = False
@@ -132,12 +132,12 @@ class DataAcquisition:
                     while control_pipe.poll():
                         ctrl_msg = control_pipe.recv()
                         got_command = True
-
+                        
                         # --- Backward compatibility: allow legacy strings ---
                         if isinstance(ctrl_msg, str):
                             ctrl_msg = {"command": ctrl_msg}
                             logger.info(f'RECEIVED CONTROL COMMAND: {ctrl_msg}')
-
+                            
                         if isinstance(ctrl_msg, dict):
                             cmd = ctrl_msg.get("command")
                             if cmd == "dummy":
@@ -145,7 +145,7 @@ class DataAcquisition:
                                 block_id = ctrl_msg.get("block_id", block_id)
                                 self.logger.info(f"[Acquisition] Switched mode to DUMMY (block_id={block_id})")
                                 scanner_pipe.send({"type": "mode", "value": "dummy", "block_id": block_id})
-
+                                
                             elif cmd == "start_task":
                                 mode = "task"
                                 block_id = ctrl_msg.get("block_id", block_id)
@@ -156,21 +156,21 @@ class DataAcquisition:
                                     "mode": "task",
                                     "block_id": block_id
                                 })
-
-                                preprocessor = FMRIProcessor(logger=None)
+                                
+                                preprocessor = FMRIProcessor(logger=logger)
                                 is_initialised = False
                                 scanner_pipe.send({"type": "mode", "value": "task", "block_id": block_id})
-
+                                
                             elif cmd == "shutdown":
                                 self.logger.info("[Acquisition] Shutdown signal received. Exiting loop.")
                                 return
                             else:
                                 self.logger.warning(f"[Acquisition] Unknown control command: {ctrl_msg}")
-
+                                
                 # --- 2️ If no command and still dummy, yield briefly ---
                 if mode == "dummy" and not got_command and not (control_pipe and control_pipe.poll()):
                     time.sleep(0.01)
-
+                    
                 # --- 3️ Now try to get the next volume ---
                 try:
                     raw_volume = next(volume_iter)
@@ -289,7 +289,6 @@ class DataAcquisition:
 
         # Yield as queue fills (non-blocking, will wait forever for first data)
         while True:
-            self.logger.info(f"[DAQ] QUEUE IS {queue}")
             if queue:
                 self.logger.info(f"[DAQ] Yielding queue volume, queue length={len(queue)}")
                 yield queue.pop(0)

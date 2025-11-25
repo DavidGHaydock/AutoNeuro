@@ -171,7 +171,6 @@ class Pipeline:
 
             # loop until we get the numbeer of dummy values expected
             while received_dummies < expected_dummies:
-                self.logger.info(f"[MAIN] RECEIVED DUMMIES {received_dummies}/{expected_dummies}. DUMMY_DONE IS {dummy_done} ")
                 # sends a block id to the acquisition process that labels the given volume as a dummy volume
                 self.control_parent.send({
                     "command": "dummy",

@@ -335,6 +335,8 @@ class BlockManager:
     def add_data_point(self, data_point: DataPoint) -> None:
         """Add a data point to the current block."""
         try:
+            self.logger.info(f'BLOCK MANAGER DATA POINT {data_point}')
+            self.logger.info(f"Adding data point to block {self.current_block.block_id}. Total now: {len(self.current_block.data_points)}")
             if self.current_block:
                 self.current_block.add_data_point(data_point)
         except Exception as e:
