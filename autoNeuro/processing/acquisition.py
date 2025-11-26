@@ -8,6 +8,7 @@ import gadgetron
 from multiprocessing.connection import wait
 from typing import Optional
 import logging
+import Queue
 
 from processing.processing import FMRIProcessor
 
@@ -265,7 +266,8 @@ class DataAcquisition:
         Waits forever for first data.
         """
         dimensions = self.config.image_dimensions
-        queue = []
+        queue = Queue()
+        #queue = []
 
         def process_gadgetron_data(gadgetron_link):
             image3d = np.zeros(dimensions)
@@ -273,12 +275,13 @@ class DataAcquisition:
             for item in gadgetron_link:
                 image3d[:, :, slice_idx] = item.data.squeeze()
                 if slice_idx == dimensions[2] - 1:
-                    queue.append(np.copy(image3d))
+                    queue.put(np.copy(image3d))
+                    #queue.append(np.copy(image3d))
                     image3d = np.zeros(dimensions)
                     slice_idx = 0
                 else:
                     slice_idx += 1
-
+        
         # Start gadgetron listening in a background thread
         listener_thread = threading.Thread(
             target=lambda: gadgetron.external.listen(self.config.port_number, process_gadgetron_data),
@@ -289,11 +292,10 @@ class DataAcquisition:
 
         # Yield as queue fills (non-blocking, will wait forever for first data)
         while True:
-            if queue:
-                self.logger.info(f"[DAQ] Yielding queue volume, queue length={len(queue)}")
-                yield queue.pop(0)
-            else:
-                time.sleep(0.01)
+                volume = queue.get()
+                self.logger.info(f"[DAQ] Yielding volume from queue")
+                yield volume
+        
 
     def cleanup(self) -> None:
         try:
