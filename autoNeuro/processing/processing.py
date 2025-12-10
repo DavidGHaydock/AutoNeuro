@@ -11,7 +11,6 @@ import glob
 import numpy as np
 import ants
 from typing import Tuple
-import nibabel as nib
 from nilearn import plotting
 
 from utils.error_handling import ErrorHandler
@@ -66,9 +65,7 @@ class FMRIProcessor(Preprocessor):
             self._log_info("[PROC] Initialising fMRI preprocessing...")
 
             # Prepare debug/QA dir
-            results_dir = experiment_folder if experiment_folder is not None else base_dir
-            debug_dir = os.path.join(results_dir, "debug_preprocessing")
-            os.makedirs(debug_dir, exist_ok=True)
+            debug_dir = experiment_folder if experiment_folder is not None else base_dir
 
             # make the first volume an ants object for saving
             epi_first_vol = ants.from_numpy(brain)
@@ -117,13 +114,14 @@ class FMRIProcessor(Preprocessor):
                 spacing=parcel_in_native.spacing,
                 direction=parcel_in_native.direction
             )
-            self._log_info(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
-            self._log_info(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
+            self._log_debug(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
+            self._log_debug(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
             # Log information about the combined mask
-            self._log_info(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
-            self._log_info(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
+            self._log_debug(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
+            self._log_debug(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
+            
             unique_labels = np.unique(parcel_brain_native)
-            self._log_info(f"[PROC] Number of unique parcels (including 0): {len(unique_labels)}, unique values: {unique_labels}")
+            self._log_debug(f"[PROC] Number of unique parcels (including 0): {len(unique_labels)}, unique values: {unique_labels}")
 
 
             # save out parcel mask in native space
@@ -180,7 +178,7 @@ class FMRIProcessor(Preprocessor):
           - Applies mask.
         """
         try:
-            self.logger.info("[PROC] Starting fMRI preprocessing...")
+            self.logger.info("[PROC] Starting volume preprocessing...")
             
             native_space_ref = preproc_state["native_space_ref"]
             
@@ -199,7 +197,7 @@ class FMRIProcessor(Preprocessor):
             
             # 4. Apply mask and return final volume
             masked_vol = self._apply_mask(vol_registered, preproc_state)
-            self.logger.info(f"[PROC] fMRI preprocessing completed on block with output shape {masked_vol.shape}" )
+            self.logger.info(f"[PROC] fMRI preprocessing completed on volume with output shape {masked_vol.shape}" )
             
             return masked_vol
         
@@ -278,39 +276,39 @@ class FMRIProcessor(Preprocessor):
         either voxels or parcels depending on the mask type.
         """
         try:
-            self.logger.info(f"[MASK] Input volume shape: {volume_in.shape}")
+            self.logger.debug(f"[MASK] Input volume shape: {volume_in.shape}")
     
             in_flattened = volume_in.flatten().reshape(-1, 1)
-            self.logger.info(f"[MASK] Flattened input volume shape: {in_flattened.shape}")
+            self.logger.debug(f"[MASK] Flattened input volume shape: {in_flattened.shape}")
     
             mask = preproc_state["parcel_brain_mask_native"]
             mask_as_array = mask.numpy()
             mask_flattened = mask_as_array.flatten().reshape(-1, 1)
-            self.logger.info(f"[MASK] Mask shape: {mask_as_array.shape}, Flattened mask shape: {mask_flattened.shape}")
+            self.logger.debug(f"[MASK] Mask shape: {mask_as_array.shape}, Flattened mask shape: {mask_flattened.shape}")
     
             if preproc_state["mask_type"] == 'roi':
                 binary_indexes = np.where(mask_flattened == 1)[0]
-                self.logger.info(f"[MASK] ROI mask - number of voxels selected: {len(binary_indexes)}")
+                self.logger.debug(f"[MASK] ROI mask - number of voxels selected: {len(binary_indexes)}")
                 masked_volume_flat = in_flattened[binary_indexes]
-                self.logger.info(f"[MASK] Masked volume shape (ROI): {masked_volume_flat.shape}")
+                self.logger.debug(f"[MASK] Masked volume shape (ROI): {masked_volume_flat.shape}")
     
             elif preproc_state["mask_type"] == 'parcellation':
                 unique_labels = np.unique(mask_flattened[mask_flattened > 0])
-                self.logger.info(f"[MASK] Parcellation mask - unique labels: {unique_labels}")
+                self.logger.debug(f"[MASK] Parcellation mask - unique labels: {unique_labels}")
     
                 masked_values = []
                 for label in unique_labels:
                     parcel_values = in_flattened[mask_flattened == label]
-                    self.logger.info(f"[MASK] Parcel {label} values shape: {parcel_values.shape}")
+                    self.logger.debug(f"[MASK] Parcel {label} values shape: {parcel_values.shape}")
                     masked_values.append(parcel_values.mean())
     
                 masked_volume_flat = np.array(masked_values).reshape(-1, 1)
-                self.logger.info(f"[MASK] Masked volume shape (parcellation): {masked_volume_flat.shape}")
+                self.logger.debug(f"[MASK] Masked volume shape (parcellation): {masked_volume_flat.shape}")
     
             else:
                 self.logger.warning("[MASK] No valid mask found, using unmasked volume")
                 masked_volume_flat = in_flattened
-                self.logger.info(f"[MASK] Masked volume shape (unmasked fallback): {masked_volume_flat.shape}")
+                self.logger.debug(f"[MASK] Masked volume shape (unmasked fallback): {masked_volume_flat.shape}")
     
             return masked_volume_flat
     

@@ -30,7 +30,7 @@ class Config:
     timing_tolerance: float = 0.1
 
     # Display & stimulus
-    screen_number: int = 0
+    screen_number: int = 1
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
@@ -49,6 +49,9 @@ class Config:
     agent_type: str = "bayesian"
     
     agent_threshold: float = 0.1  # only used if using random selector
+    len_scale_fraction=0.5
+    ucb_kappa=2.0
+    matern_nu=2.0
     
     # These are populated dynamically in __post_init__
     n_burn_in_tasks: int = field(init=False)

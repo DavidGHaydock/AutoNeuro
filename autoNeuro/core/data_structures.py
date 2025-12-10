@@ -28,7 +28,7 @@ class Block:
     metric: Optional[float] = None
     presentation_started: bool = False
     feedback_collected: bool = False
-    metadata: Optional[Dict[str, Any]] = None  # <-- ADD THIS LINE
+    metadata: Optional[Dict[str, Any]] = None
 
     def __post_init__(self):
         if self.data_points is None:
