@@ -177,16 +177,19 @@ def build_design_matrix(
       - optional low-order polynomial drift terms
     Returns (design_matrix, column_names).
     """
-    # --- HRF-convolved task regressor ---
-    n_timepoints = int(np.ceil(total_duration) / TR)
+    # --- Correctly compute number of TRs ---
+    n_timepoints = int(np.ceil(total_duration / TR))  # parentheses fixed
+
+    # --- Build stimulus vector ---
     stim_vector = np.zeros(n_timepoints)
     for onset in onsets:
-        idx = int(onset / TR)
-        if idx < len(stim_vector):
+        idx = int(round(onset / TR))  # use round instead of floor
+        if idx < n_timepoints:
             stim_vector[idx] = 1.0
 
+    # --- HRF convolution ---
     hrf = spm_hrf(TR)
-    task_reg = np.convolve(stim_vector, hrf)[:len(stim_vector)].reshape(-1, 1)
+    task_reg = np.convolve(stim_vector, hrf)[:n_timepoints].reshape(-1, 1)  # ensure length = n_timepoints
 
     design_cols = [task_reg]
     design_names = ["task_hrf"]
@@ -196,9 +199,8 @@ def build_design_matrix(
         drift_X, drift_names = build_polynomial_drift(n_timepoints, drift_poly_degree)
         if standardize and drift_X.shape[1] > 1:
             stds = drift_X[:, 1:].std(axis=0, ddof=1)
-            stds[stds == 0] = 1.0  # prevent division by zero
+            stds[stds == 0] = 1.0
             drift_X[:, 1:] = (drift_X[:, 1:] - drift_X[:, 1:].mean(axis=0)) / stds
-
         design_cols.append(drift_X)
         design_names.extend(drift_names)
 
@@ -206,6 +208,7 @@ def build_design_matrix(
     design_matrix = np.hstack(design_cols)
 
     if standardize:
+        # standardize HRF column
         design_matrix[:, 0] = (design_matrix[:, 0] - design_matrix[:, 0].mean()) / (
             design_matrix[:, 0].std(ddof=1) or 1.0
         )

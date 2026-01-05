@@ -46,7 +46,7 @@ class Config:
     
     # Preprocessing & metrics
     target_metric: str = "two_regions_glm_diff"
-    agent_type: str = "bayesian"
+    poly_order: int = 2
     
     agent_threshold: float = 0.1  # only used if using random selector
     len_scale_fraction=0.5

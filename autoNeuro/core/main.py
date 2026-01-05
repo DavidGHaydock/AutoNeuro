@@ -1,228 +1,480 @@
-#!/usr/bin/env python3
 """
-===========================================================
-Main entry point for real-time processing pipeline
-===========================================================
-
-This script:
-1. Loads the experiment configuration.
-2. Initializes the experiment manager (handles logging, metadata).
-3. Sets up the real-time processing pipeline.
-4. Runs the pipeline and manages lifecycle events.
+===============================================================
+Main: Core experiment orchestration class
+===============================================================
 """
 
 import os
 import sys
-import warnings
-
-# ---------------------------------------------------------------------
-# Warning handling configuration
-# ---------------------------------------------------------------------
-warnings.filterwarnings("ignore", category=DeprecationWarning)
-warnings.filterwarnings("ignore", message=".*Conversion of an array with ndim > 0 to a scalar.*")
-warnings.filterwarnings("ignore", message=".*alltrue.*")
-warnings.filterwarnings("ignore", message=".*t of last frame.*")
-
-def plain_warning_handler(message, category, filename, lineno, file=None, line=None):
-    print(f"{category.__name__}: {message} (from {filename}:{lineno})")
-
-warnings.showwarning = plain_warning_handler
-
-_original_showwarning = warnings.showwarning
-
-def warning_handler(message, category, filename, lineno, file=None, line=None):
-    if hasattr(warning_handler, 'logger') and warning_handler.logger is not None:
-        warning_handler.logger.warning(f"{category.__name__}: {message}")
-    else:
-        _original_showwarning(message, category, filename, lineno, file, line)
-
-# ---------------------------------------------------------------------
-# Add project root to sys.path for absolute imports
-# ---------------------------------------------------------------------
-current_dir = os.path.dirname(os.path.abspath(__file__))
-project_root = os.path.abspath(os.path.join(current_dir, "../../"))
-sys.path.append(project_root)
-
-# ---------------------------------------------------------------------
-# Import project modules
-# ---------------------------------------------------------------------
-from core.config import config
-from core.pipeline import Pipeline
-from utils.error_handling import ErrorHandler
-from utils.experiment_manager import ExperimentManager
-
+import time
+import numpy as np
+from typing import Optional
+from multiprocessing import Pipe, Process
+import pyglet
 import json
+from pathlib import Path
 
-def load_task_space(task_space_file):
-    """
-    Loads and returns the task space dictionary from a JSON file.
-    """
-    if not os.path.exists(task_space_file):
-        raise FileNotFoundError(
-            f"Task space JSON not found at: {task_space_file}\n"
-            "Check that `task_space_file` is set correctly in your config."
-        )
-    with open(task_space_file, "r") as f:
-        task_space = json.load(f)
-    # Optional validation
-    if "dimensions" not in task_space or "tasks" not in task_space:
-        raise ValueError(
-            f"Invalid task space JSON format in {task_space_file}.\n"
-            "Expected top-level keys: 'dimensions' and 'tasks'."
-        )
-    print(
-        f"Task space loaded from {task_space_file} "
-        f"with {len(task_space['tasks'])} tasks "
-        f"and {len(task_space['dimensions'])} dimensions."
-    )
-    return task_space
+from core.config import config
+from core.task_loader import TaskLoader
 
-# ---------------------------------------------------------------------
-# Main Application Class
-# ---------------------------------------------------------------------
-class MainApplication:
-    """
-    Main entry point for the real-time processing pipeline.
+from processing.metrics import MetricsCalculator
 
-    Responsibilities:
-    - Initialise logging and experiment metadata via ExperimentManager
-    - Load and store configuration
-    - Initialize and run the processing pipeline
-    - Handle errors and clean up resources
-    """
+from agent.agent import Agent
 
+from presentation.presentation_manager import run_presentation_manager_process
+
+from processing.acquisition import run_acquisition_process
+
+from utils.logging_utils import get_log_queue, setup_logging_for_component, LoggerSetup
+from utils.error_handling import ErrorHandler
+from utils.saving_utils import create_base_results_folder
+
+
+class Main:
     def __init__(self):
-        """Initialize core components and logging."""
-        # Determine base directory for experiment data/output
-        self.base_dir = config.base_dir
-
-        # Initialise experiment manager first (sets up logging, IDs, etc.)
-        self.experiment_manager = ExperimentManager(base_dir=self.base_dir,
-                                                    verbosity=config.verbosity
-                                                    )
-
-        # Configure logger and error handler
-        self.logger = self.experiment_manager.setup_logging_for_component("MainApplication")
-        self.error_handler = ErrorHandler(self.logger)
         
-        self.pipeline = None
+        self.config = config
+        self.base_dir = config.base_dir
+        self.base_results_folder = create_base_results_folder()
+        
+        LoggerSetup(self.base_results_folder)
+        LoggerSetup.init_results_folder(self.base_results_folder)
+        
+        # === Logging ===
+        self.logger = setup_logging_for_component(component_name="Main", add_console_handler=True)
+        self.error_handler = ErrorHandler(self.logger)
 
-        self.logger.info("MainApplication initialized")
-        self.logger.info(f"Experiment ID: {self.experiment_manager.get_experiment_id()}")
+        self.task_space = self._load_task_space()
+        self.logger.info("Task space loaded successfully")
+        
+        self.quit_requested = False
+        self.next_task: Optional[str] = None
+        
+        # === Display setup ===
+        display = pyglet.canvas.get_display()
+        screens = display.get_screens()
+        screen = screens[config.screen_number]
+        window_size = (screen.width, screen.height)
 
-    # -----------------------------------------------------------------
-    # Initialisation phase
-    # -----------------------------------------------------------------
-    def initialize(self) -> bool:
-        """
-        Load configuration, initialise the pipeline, and prepare everything
-        needed before the experiment starts.
-        """
-        try:
-            self.logger.info("Starting application initialisation...")
-
-            # Route Python warnings into our logger
-            warning_handler.logger = self.logger
-
-            # Step 1: Load experiment configuration (already imported as config)
-            # Config is now read-only and not mutated.
-            self.config = config
-            if not self.config:
-                raise ValueError("Failed to load configuration")
-            self.logger.info("Configuration loaded successfully")
-
-            # Step 2: Get experiment folder from ExperimentManager
-            experiment_folder = self.experiment_manager.experiment_folder
-
-            # Step 3: Load task space (stimulus design, etc.)
-            task_space = load_task_space(self.config.task_space_file)
-            self.logger.info("Task space loaded successfully")
-
-            # Step 4: Initialize real-time processing pipeline
-            # Pass config, experiment_folder, task_space explicitly
-            self.pipeline = Pipeline(
-                config=self.config,
-                base_dir=self.base_dir,
-                experiment_manager=self.experiment_manager,
-                experiment_folder=experiment_folder,
-                task_space=task_space
+        # === PresentationManager child Process setup ===
+        self._pres_cmd_parent, self.pres_cmd_child = Pipe()
+        self._pres_status_parent, self.pres_status_child = Pipe() 
+        
+        self._pres_proc = Process(
+            target=run_presentation_manager_process,
+            args=(
+                self.pres_cmd_child,
+                self.pres_status_child,
+                window_size,
+                get_log_queue(),
+            ),
+        )
+        self._pres_proc.start()
+        pres_ready_msg = self._pres_status_parent.recv()
+        assert pres_ready_msg["status"] == "ready"
+        
+        # === Task Loader setup ===
+        self.task_loader = TaskLoader(
+            logger=self.logger,
+            error_handler=self.error_handler
+        )
+        
+        # === Data Acquisition child Process setup ===
+        self._acq_cmd_parent, self.acq_cmd_child = Pipe()
+        self._acq_data_parent, self.acq_data_child = Pipe()
+        
+        self._acq_proc = Process(
+            target=run_acquisition_process,
+            args=(
+                self.acq_cmd_child,
+                self.acq_data_child,
+                self.base_results_folder,
+                get_log_queue(),
             )
-            if not self.pipeline:
-                raise ValueError("Failed to initialise pipeline")
-            self.logger.info("Pipeline initialised successfully")
+        )
+        self._acq_proc.start()
+        
+        acq_ready_msg = self._acq_data_parent.recv()
+        assert acq_ready_msg["status"] == "ready"
+        
+        # === Metrics ===
+        self.metrics = MetricsCalculator()
+        
+        # === Agent ===
+        self.agent = Agent()
 
-            return True
+    # ==============================================================
+    # INITIALISATION
+    # ==============================================================
 
-        except Exception as e:
-            self.logger.error(f"Error during initialisation: {e}")
-            self.error_handler.log_critical(e, "application initialisation")
-            return False
+    def initialise(self):
+        self.logger.info("\n=== Pipeline Initialisation ===")
+        self.logger.info(f"Mode: {self.config.modality} ({'offline' if self.config.offline_mode else 'online'})")
+        self._validate_task_space()
+        
+        self.logger.info("Pipeline initialised successfully.\n")
+        return True
+    
+    def _validate_task_space(self):
+        self.logger.info(f"Task space directory: {self.config.task_space_directory}")
+        self.logger.info(f"Directory exists: {os.path.exists(self.config.task_space_directory)}")
+        
+        if os.path.exists(self.config.task_space_directory):
+            
+            modality_dirs = [
+                d for d in os.listdir(self.config.task_space_directory)
+                if os.path.isdir(os.path.join(self.config.task_space_directory, d))
+            ]
+            
+            validated = len(modality_dirs)
+            
+            self.logger.info(f"✅ Validated {validated} modality folders in task space directory.")
+            
+        self.logger.info(f"Task space loaded: {bool(self.task_space)}")
+        
+    # ==============================================================
+    # MAIN LOOP
+    # ==============================================================
+    
+    def run(self):
+        
+        current_block_state = 'dummy' # initialised to start with dummies
+        task_block_id = 0
+        received_dummies = 0
+        task_blocks_completed = 0
+        
+        in_vol_data = []
+        in_vol_ids = []
+        in_vol_block_ids = []
+        in_vol_task_names = []
+        task_design_matrices = {}
+        
+        burn_in_count = 0
+        n_burn_in_tasks = self.config.n_burn_in_tasks
+        
+        # get the config set number of volumes for dummy block
+        expected_dummies = int(np.ceil(self.config.n_dummy_seconds/self.config.tr_in_seconds))
+        
+        self.next_task = None
+        
+        task_blocks_visited_coords = []
+        task_blocks_visited_metrics = []
+        
+        dims = self.task_space["dimensions"]
+        all_coords = np.array([
+            [task["dimension_values"][dim] for dim in dims]
+            for task in self.task_space["tasks"]
+        ])
+        
+        while task_blocks_completed < self.config.total_task_blocks:
+            
+            if self._check_quit_signal():
+                break
+            
+            # wait until we receive a volume from the acquistion child process
+            if self._acq_data_parent.poll():
+                
+                # VOLUME IN FROM ACQUISITION
+                incoming_vol = self._acq_data_parent.recv()
+                
+                vol_idx = incoming_vol["volume_idx"]
+                acq_block_id = incoming_vol["block_id"]
+                acq_task_name = incoming_vol["task_name"]
+                
+                self.logger.info(f"[MAIN] Received volume {vol_idx} from acquisition process")
+                self.logger.info(f"[MAIN] task_name: {acq_task_name}, block_id: {acq_block_id}.")
+                
+                # append all info received to time series' of labels and data
+                in_vol_data.append(incoming_vol["data"])
+                in_vol_ids.append(vol_idx)
+                in_vol_block_ids.append(acq_block_id)
+                in_vol_task_names.append(acq_task_name)
+                
+                # --- Dummy state ---
+                if acq_block_id == -1: # dummy - needs to be from in_vol so we confirm receiving the signal from the volume itself
+                    received_dummies += 1
+                    
+                    # when we've done with dummies move to another task 
+                    if received_dummies == expected_dummies: 
+                        
+                        current_block_state = 'idle'
+                        
+                        self.logger.info("Dummy data block completed by volume count.")
+                        
+                        # ending a block sets internal state to idle
+                        self._acq_cmd_parent.send({
+                            "command": "end_block"
+                            })
+                
+                # --- Idle state ---
+                elif current_block_state == 'idle':
+                    
+                    # when we're idle we need to then initate a new task block
+                    
+                    # first select the next task
+                    
+                    # check if we're in burn in
+                    if burn_in_count < n_burn_in_tasks:
+                        
+                        # if we're in burn-in, choose next task with flag as true
+                        self.next_task = self.agent.choose_next_task(
+                            X=task_blocks_visited_coords,
+                            y=task_blocks_visited_metrics,
+                            exp_space=all_coords,
+                            burn_in_flag=True
+                        )
+                        
+                        # iterate the number of burn-in task blocks carried out
+                        burn_in_count += 1
+                        self.logger.info(f"🔥 Burn-in task block {burn_in_count}/{n_burn_in_tasks}")
+                        
+                    # check if we're in agent-driven selection
+                    elif burn_in_count >= n_burn_in_tasks:
+                        self.logger.info("[MAIN] 🤖 Agent-driven task selection")
+                        
+                        # choose next task based on agent choice
+                        self.next_task = self.agent.choose_next_task(
+                            X=task_blocks_visited_coords,
+                            y=task_blocks_visited_metrics,
+                            exp_space=all_coords,
+                            burn_in_flag=False
+                        )
+                        
+                        self.logger.info(f'[MAIN] next coord = {self.next_task}')
+                    
+                    # get the metadata for the chosen task
+                    metadata = self.task_loader.get_task_file_path(self.next_task)
+                    # build a presentation plan for the chosen task
+                    plan, task_duration = self.task_loader.build_plan_from_task_params(metadata)
+                    # compute the number of expected TRs for the given task
+                    expected_vols = int(np.ceil(task_duration / self.config.tr_in_seconds))
+                    
+                    self.logger.info(f'[MAIN] expecting {expected_vols} for current task block')
+                    
+                    # iterate the block id for the block that has just been started
+                    task_block_id += 1
+                    
+                    # send the presentation plan for the chosen task to 
+                    # the presentation child process
+                    self._send_presentation_plan(
+                        plan,
+                        block_id=task_block_id,
+                        cmd_pipe=self._pres_cmd_parent,
+                        status_pipe=self._pres_status_parent,
+                        logger=self.logger,
+                        max_wait_time=self.config.max_wait_time
+                    )
+                    
+                    # immediately send the signal change to the acquisition child process
+                    # to update labelling as the current task block
+                    self._acq_cmd_parent.send({
+                        "command": "start_block",
+                        "task_name": self.next_task,
+                        "block_id": task_block_id # its ID
+                        })
+                    
+                    # move into the task state
+                    current_block_state = 'task'
+                    
+                    design_path = Path("tasks", metadata["hrf_convolved_design"])
+                    
+                    # load the design matrix
+                    design_matrix = np.load(design_path)
+                    task_design_matrices[task_block_id] = design_matrix
+                    
+                # --- Task state ---
+                elif current_block_state == 'task':
+                    
+                    # get the total number of volumes received in the last 
+                    # *expected_vols* number of TRs, and count how many
+                    # belong to the expected task_block_id
+                    task_block_vols_recvd = np.sum(np.array(in_vol_block_ids[-expected_vols:]) == task_block_id)
+                    
+                    # if the last *expected_vols* TRs all belong to the current 
+                    # task_block_id then we have all the volumes for the block
+                    if task_block_vols_recvd == expected_vols:
+                        
+                        # when we have the number of volumes for the block,
+                        # send end_block signal to acquisition child process
+                        self._acq_cmd_parent.send({
+                            "command": "end_block", # end_block sets idle state in the child process
+                            })
+                        
+                        # when the task is done set the current_block_id to idle
+                        # this triggers choice of next task
+                        current_block_state = 'idle'
+                        
+                        # number of TRs so far
+                        valid_idx = [i for i, b_id in enumerate(in_vol_block_ids) if b_id > 0]  # only task volumes
+                        
+                        # get the unique block ids thus far
+                        unique_block_ids = np.unique(in_vol_block_ids)
+                        
+                        # remove -1 and 0 block id's (dummy and idle)
+                        positive_block_ids = unique_block_ids[unique_block_ids > 0]
+                        positive_block_ids.sort()
+                        
+                        # number of task blocks so far
+                        B = len(positive_block_ids)
+                        
+                        # initialise a design matrix time series array
+                        X_task = np.zeros((len(in_vol_block_ids), B))
+                        
+                        # # for each task block that's been done
+                        for b_idx, b in enumerate(positive_block_ids):
+                            
+                            # get the indexes in the time series where this
+                            # task block happened
+                            v_idx = np.where(np.array(in_vol_block_ids) == b)[0]
+                            
+                            # get the hrf design for this task block
+                            hrf = task_design_matrices[b][:, 0]
+                            
+                            # fill the ts design matrix at the given indexes,
+                            # for the given task block, with the hrf design
+                            X_task[v_idx, b_idx] = hrf[:v_idx.shape[0]]
+                            
+                        # make the polynomial for the time series
+                        p = self.config.poly_order
+                        t = np.linspace(-1, 1, len(in_vol_block_ids))
+                        P = np.polynomial.legendre.legvander(t, p)
+                        X_poly = P[:, 1:]
+                        
+                        # make a constant for the ts
+                        X_const = np.ones((len(in_vol_block_ids), 1))
+                        
+                        # set the motion regressor for the whole time series
+                        #X_motion = np.zeros((len(in_vol_block_ids), 1)) # TODO: swap this out for motion regressors from the affine from acq child proc
 
-    # -----------------------------------------------------------------
-    # Execution phase
-    # -----------------------------------------------------------------
-    def run(self) -> None:
-        """
-        Run the real-time processing pipeline.
-        Handles initialisation, execution, and cleanup.
-        """
+                        # stack the design matrix and the nuisance regressors
+                        X = np.column_stack([
+                            X_task,
+                            X_const,
+                            X_poly,
+                            #X_motion
+                        ])
+                        
+                        # we need to add in a placeholder for the None objects in in_vol_data
+                        # that came from dummy
+                        # determine example shape from first non-None entry
+                        # determine example shape from first non-None entry
+                        example_shape = next(v.shape for v in in_vol_data if v is not None)
+                        
+                        for vol_idx, vol in enumerate(in_vol_data):
+                            
+                            if vol is None:
+                                
+                                vol_fill = np.zeros(example_shape)
+                                
+                                in_vol_data[vol_idx] = vol_fill
+                        
+                        # flatten each row to 1D (if needed)
+                        in_vol_data_arr = np.hstack(in_vol_data).T
+                        
+                        # outputs a scalar value per task block that has been visited
+                        task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B)
+            else:
+                time.sleep(0.01) # avoid busy wait for a volume
+            
+    # ==============================================================
+    # SUPPORT METHODS
+    # ==============================================================
+    
+    def _check_quit_signal(self) -> bool:
         try:
-            # Initialise components
-            if not self.initialize():
-                self.logger.error("Initialisation failed. Exiting...")
-                return
-
-            # Initialise pipeline (no longer expect initial volume here)
-            init_success = self.pipeline.initialise()
-            if not init_success:
-                raise ValueError("Pipeline initialisation failed")
-
-            # Log the initialisation time if available
-            if hasattr(self.pipeline, "init_time") and self.pipeline.init_time is not None:
-                self.logger.info(f"Pipeline initialised at: {self.pipeline.init_time:.3f}s")
-
-            # Inform the user that the experiment is live
-            print("\n" + "=" * 50)
-            print("   EXPERIMENT STARTED")
-            print("   Press 'Q' in the presentation window to quit")
-            print("=" * 50 + "\n")
-
-            # Run the main pipeline loop (blocks until experiment ends)
-            self.pipeline.run()
-
+            if self._pres_status_parent and self._pres_status_parent.poll():
+                status = self._pres_status_parent.recv()
+                
+                if status.get("status") == "quit_requested":
+                    self.logger.info("[MAIN] Quit signal received from PresentationManager.")
+                    self.quit_requested = True
+                    return True
+                
         except Exception as e:
-            self.error_handler.log_critical(e, "main execution")
-        finally:
-            # Always perform cleanup, even on failure
-            self.cleanup()
-
-    # -----------------------------------------------------------------
-    # Cleanup phase
-    # -----------------------------------------------------------------
-    def cleanup(self) -> None:
-        """Clean up resources, stop acquisition, and finalise logs."""
+            self.logger.warning(f"Error checking quit signal: {e}")
+        return False
+    
+    def _load_task_space(self):
+        """
+        Loads and returns the task space dictionary from a JSON file.
+        """
+        
+        task_space_file = self.config.task_space_file
+        
+        if not os.path.exists(task_space_file):
+            raise FileNotFoundError(
+                f"Task space JSON not found at: {task_space_file}\n"
+                "Check that `task_space_file` is set correctly in your config."
+            )
+            
+        with open(task_space_file, "r") as f:
+            task_space = json.load(f)
+            
+        # Optional validation
+        if "dimensions" not in task_space or "tasks" not in task_space:
+            raise ValueError(
+                f"Invalid task space JSON format in {task_space_file}.\n"
+                "Expected top-level keys: 'dimensions' and 'tasks'."
+            )
+            
+        print(
+            f"Task space loaded from {task_space_file} "
+            f"with {len(task_space['tasks'])} tasks "
+            f"over {len(task_space['dimensions'])} dimensions."
+        )
+        return task_space
+    
+    def _send_presentation_plan(self, plan: list, block_id: int, cmd_pipe, status_pipe, logger, max_wait_time):
+        """Send a presentation plan to PresentationManager and wait for 'running' status."""
+        if not cmd_pipe or not status_pipe:
+            logger.warning("PresentationManager pipes not set, cannot send plan.")
+            return
+        
+        cmd_pipe.send({"command": "execute_presentation_plan", "data": plan})
+        
+        # Wait for confirmation (non-blocking, but with timeout)
+        start_wait = time.time()
+        
+        while time.time() - start_wait < max_wait_time:
+            if status_pipe.poll():
+                status = status_pipe.recv()
+                if status.get('status') == 'running':
+                    logger.info(f"PresentationManager started plan for block_id={block_id}.")
+                    break
+                elif status.get('status') in ('failed', 'quit_requested'):
+                    logger.error(f"PresentationManager failed or quit: {status}")
+                    break
+            time.sleep(0.1)
+        else:
+            logger.warning("PresentationManager did not confirm start within timeout.")
+    
+    def cleanup(self):
         try:
-            if self.pipeline:
-                self.pipeline.cleanup()
-            self.logger.info("Application cleanup completed successfully")
+            try:
+                self._presentation_proc.join(timeout=5)
+            except Exception as e:
+                self.logger.warning(f"Error shutting down PresentationManager: {e}")
+            if hasattr(self, "_pres_proc"):
+                self.pres_proc.terminate()
+                self.pres_proc.join()
+            if hasattr(self, "_acq_proc"):
+                self._acq_proc.terminate()
+                self._acq_proc.join()
+            self.logger.info("[MAIN] Pipeline cleanup completed")
         except Exception as e:
-            self.error_handler.log_critical(e, "cleanup")
-
+            self.error_handler.handle_error(e, "pipeline cleanup")
 
 # ---------------------------------------------------------------------
 # Script entry point
 # ---------------------------------------------------------------------
 def run_script():
     """Entry point for the script."""
-    try:
-        app = MainApplication()
-        app.run()
-    except Exception as e:
-        # Use print fallback if logger failed before initialization
-        print(f"Critical error in run_script: {e}")
-        import traceback
-        traceback.print_exc()
-
-
-if __name__ == '__main__':
-    run_script()
+    
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.abspath(os.path.join(current_dir, "../../"))
+    sys.path.append(project_root)
+    
+    main = Main()
+    main.initialise()
+    main.run()
+    
