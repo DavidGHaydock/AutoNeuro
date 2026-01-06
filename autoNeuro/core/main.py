@@ -137,245 +137,251 @@ class Main:
     # ==============================================================
     
     def run(self):
-        
-        current_block_state = 'dummy' # initialised to start with dummies
-        task_block_id = 0
-        received_dummies = 0
-        task_blocks_completed = 0
-        
-        in_vol_data = []
-        in_vol_ids = []
-        in_vol_block_ids = []
-        in_vol_task_names = []
-        task_design_matrices = {}
-        
-        burn_in_count = 0
-        n_burn_in_tasks = self.config.n_burn_in_tasks
-        
-        # get the config set number of volumes for dummy block
-        expected_dummies = int(np.ceil(self.config.n_dummy_seconds/self.config.tr_in_seconds))
-        
-        self.next_task = None
-        
-        task_blocks_visited_coords = []
-        task_blocks_visited_metrics = []
-        
-        dims = self.task_space["dimensions"]
-        all_coords = np.array([
-            [task["dimension_values"][dim] for dim in dims]
-            for task in self.task_space["tasks"]
-        ])
-        
-        while task_blocks_completed < self.config.total_task_blocks:
+        try:
+            current_block_state = 'dummy' # initialised to start with dummies
+            task_block_id = 0
+            received_dummies = 0
+            task_blocks_completed = 0
             
-            if self._check_quit_signal():
-                break
+            in_vol_data = []
+            in_vol_ids = []
+            in_vol_block_ids = []
+            in_vol_task_names = []
+            task_design_matrices = {}
             
-            # wait until we receive a volume from the acquistion child process
-            if self._acq_data_parent.poll():
+            burn_in_count = 0
+            n_burn_in_tasks = self.config.n_burn_in_tasks
+            
+            # get the config set number of volumes for dummy block
+            expected_dummies = int(np.ceil(self.config.n_dummy_seconds/self.config.tr_in_seconds))
+            
+            self.next_task = None
+            
+            task_blocks_visited_coords = []
+            task_blocks_visited_metrics = []
+            
+            dims = self.task_space["dimensions"]
+            all_coords = np.array([
+                [task["dimension_values"][dim] for dim in dims]
+                for task in self.task_space["tasks"]
+            ])
+            
+            while task_blocks_completed < self.config.total_task_blocks:
                 
-                # VOLUME IN FROM ACQUISITION
-                incoming_vol = self._acq_data_parent.recv()
+                if self._check_quit_signal():
+                    break
                 
-                vol_idx = incoming_vol["volume_idx"]
-                acq_block_id = incoming_vol["block_id"]
-                acq_task_name = incoming_vol["task_name"]
-                
-                self.logger.info(f"[MAIN] Received volume {vol_idx} from acquisition process")
-                self.logger.info(f"[MAIN] task_name: {acq_task_name}, block_id: {acq_block_id}.")
-                
-                # append all info received to time series' of labels and data
-                in_vol_data.append(incoming_vol["data"])
-                in_vol_ids.append(vol_idx)
-                in_vol_block_ids.append(acq_block_id)
-                in_vol_task_names.append(acq_task_name)
-                
-                # --- Dummy state ---
-                if acq_block_id == -1: # dummy - needs to be from in_vol so we confirm receiving the signal from the volume itself
-                    received_dummies += 1
+                # wait until we receive a volume from the acquistion child process
+                if self._acq_data_parent.poll():
                     
-                    # when we've done with dummies move to another task 
-                    if received_dummies == expected_dummies: 
-                        
-                        current_block_state = 'idle'
-                        
-                        self.logger.info("Dummy data block completed by volume count.")
-                        
-                        # ending a block sets internal state to idle
-                        self._acq_cmd_parent.send({
-                            "command": "end_block"
-                            })
-                
-                # --- Idle state ---
-                elif current_block_state == 'idle':
+                    # VOLUME IN FROM ACQUISITION
+                    incoming_vol = self._acq_data_parent.recv()
                     
-                    # when we're idle we need to then initate a new task block
+                    vol_idx = incoming_vol["volume_idx"]
+                    acq_block_id = incoming_vol["block_id"]
+                    acq_task_name = incoming_vol["task_name"]
                     
-                    # first select the next task
+                    self.logger.info(f"[MAIN] Received volume {vol_idx} from acquisition process")
+                    self.logger.info(f"[MAIN] task_name: {acq_task_name}, block_id: {acq_block_id}.")
                     
-                    # check if we're in burn in
-                    if burn_in_count < n_burn_in_tasks:
+                    # append all info received to time series' of labels and data
+                    in_vol_data.append(incoming_vol["data"])
+                    in_vol_ids.append(vol_idx)
+                    in_vol_block_ids.append(acq_block_id)
+                    in_vol_task_names.append(acq_task_name)
+                    
+                    # --- Dummy state ---
+                    if acq_block_id == -1: # dummy - needs to be from in_vol so we confirm receiving the signal from the volume itself
+                        received_dummies += 1
                         
-                        # if we're in burn-in, choose next task with flag as true
-                        self.next_task = self.agent.choose_next_task(
-                            X=task_blocks_visited_coords,
-                            y=task_blocks_visited_metrics,
-                            exp_space=all_coords,
-                            burn_in_flag=True
+                        # when we've done with dummies move to another task 
+                        if received_dummies == expected_dummies: 
+                            
+                            current_block_state = 'idle'
+                            
+                            self.logger.info("Dummy data block completed by volume count.")
+                            
+                            # ending a block sets internal state to idle
+                            self._acq_cmd_parent.send({
+                                "command": "end_block"
+                                })
+                    
+                    # --- Idle state ---
+                    elif current_block_state == 'idle':
+                        
+                        # when we're idle we need to then initate a new task block
+                        
+                        # first select the next task
+                        
+                        # check if we're in burn in
+                        if burn_in_count < n_burn_in_tasks:
+                            
+                            # if we're in burn-in, choose next task with flag as true
+                            self.next_task = self.agent.choose_next_task(
+                                X=task_blocks_visited_coords,
+                                y=task_blocks_visited_metrics,
+                                exp_space=all_coords,
+                                task_space=self.task_space,
+                                burn_in_flag=True
+                            )
+                            
+                            # iterate the number of burn-in task blocks carried out
+                            burn_in_count += 1
+                            self.logger.info(f"🔥 Burn-in task block {burn_in_count}/{n_burn_in_tasks}")
+                            
+                        # check if we're in agent-driven selection
+                        elif burn_in_count >= n_burn_in_tasks:
+                            self.logger.info("[MAIN] 🤖 Agent-driven task selection")
+                            
+                            # choose next task based on agent choice
+                            self.next_task = self.agent.choose_next_task(
+                                X=task_blocks_visited_coords,
+                                y=task_blocks_visited_metrics,
+                                exp_space=all_coords,
+                                task_space=self.task_space,
+                                burn_in_flag=False
+                            )
+                            
+                            self.logger.info(f'[MAIN] next coord = {self.next_task}')
+                        
+                        # get the metadata for the chosen task
+                        metadata = self.task_loader.get_task_file_path(self.next_task)
+                        # build a presentation plan for the chosen task
+                        plan, task_duration = self.task_loader.build_plan_from_task_params(metadata)
+                        # compute the number of expected TRs for the given task
+                        expected_vols = int(np.ceil(task_duration / self.config.tr_in_seconds))
+                        
+                        self.logger.info(f'[MAIN] expecting {expected_vols} for current task block')
+                        
+                        # iterate the block id for the block that has just been started
+                        task_block_id += 1
+                        
+                        # send the presentation plan for the chosen task to 
+                        # the presentation child process
+                        self._send_presentation_plan(
+                            plan,
+                            block_id=task_block_id,
+                            cmd_pipe=self._pres_cmd_parent,
+                            status_pipe=self._pres_status_parent,
+                            logger=self.logger,
+                            max_wait_time=self.config.max_wait_time
                         )
                         
-                        # iterate the number of burn-in task blocks carried out
-                        burn_in_count += 1
-                        self.logger.info(f"🔥 Burn-in task block {burn_in_count}/{n_burn_in_tasks}")
-                        
-                    # check if we're in agent-driven selection
-                    elif burn_in_count >= n_burn_in_tasks:
-                        self.logger.info("[MAIN] 🤖 Agent-driven task selection")
-                        
-                        # choose next task based on agent choice
-                        self.next_task = self.agent.choose_next_task(
-                            X=task_blocks_visited_coords,
-                            y=task_blocks_visited_metrics,
-                            exp_space=all_coords,
-                            burn_in_flag=False
-                        )
-                        
-                        self.logger.info(f'[MAIN] next coord = {self.next_task}')
-                    
-                    # get the metadata for the chosen task
-                    metadata = self.task_loader.get_task_file_path(self.next_task)
-                    # build a presentation plan for the chosen task
-                    plan, task_duration = self.task_loader.build_plan_from_task_params(metadata)
-                    # compute the number of expected TRs for the given task
-                    expected_vols = int(np.ceil(task_duration / self.config.tr_in_seconds))
-                    
-                    self.logger.info(f'[MAIN] expecting {expected_vols} for current task block')
-                    
-                    # iterate the block id for the block that has just been started
-                    task_block_id += 1
-                    
-                    # send the presentation plan for the chosen task to 
-                    # the presentation child process
-                    self._send_presentation_plan(
-                        plan,
-                        block_id=task_block_id,
-                        cmd_pipe=self._pres_cmd_parent,
-                        status_pipe=self._pres_status_parent,
-                        logger=self.logger,
-                        max_wait_time=self.config.max_wait_time
-                    )
-                    
-                    # immediately send the signal change to the acquisition child process
-                    # to update labelling as the current task block
-                    self._acq_cmd_parent.send({
-                        "command": "start_block",
-                        "task_name": self.next_task,
-                        "block_id": task_block_id # its ID
-                        })
-                    
-                    # move into the task state
-                    current_block_state = 'task'
-                    
-                    design_path = Path("tasks", metadata["hrf_convolved_design"])
-                    
-                    # load the design matrix
-                    design_matrix = np.load(design_path)
-                    task_design_matrices[task_block_id] = design_matrix
-                    
-                # --- Task state ---
-                elif current_block_state == 'task':
-                    
-                    # get the total number of volumes received in the last 
-                    # *expected_vols* number of TRs, and count how many
-                    # belong to the expected task_block_id
-                    task_block_vols_recvd = np.sum(np.array(in_vol_block_ids[-expected_vols:]) == task_block_id)
-                    
-                    # if the last *expected_vols* TRs all belong to the current 
-                    # task_block_id then we have all the volumes for the block
-                    if task_block_vols_recvd == expected_vols:
-                        
-                        # when we have the number of volumes for the block,
-                        # send end_block signal to acquisition child process
+                        # immediately send the signal change to the acquisition child process
+                        # to update labelling as the current task block
                         self._acq_cmd_parent.send({
-                            "command": "end_block", # end_block sets idle state in the child process
+                            "command": "start_block",
+                            "task_name": self.next_task,
+                            "block_id": task_block_id # its ID
                             })
                         
-                        # when the task is done set the current_block_id to idle
-                        # this triggers choice of next task
-                        current_block_state = 'idle'
+                        # move into the task state
+                        current_block_state = 'task'
                         
-                        # number of TRs so far
-                        valid_idx = [i for i, b_id in enumerate(in_vol_block_ids) if b_id > 0]  # only task volumes
+                        design_path = Path("tasks", metadata["hrf_convolved_design"])
                         
-                        # get the unique block ids thus far
-                        unique_block_ids = np.unique(in_vol_block_ids)
+                        # load the design matrix
+                        design_matrix = np.load(design_path)
+                        task_design_matrices[task_block_id] = design_matrix
                         
-                        # remove -1 and 0 block id's (dummy and idle)
-                        positive_block_ids = unique_block_ids[unique_block_ids > 0]
-                        positive_block_ids.sort()
+                    # --- Task state ---
+                    elif current_block_state == 'task':
                         
-                        # number of task blocks so far
-                        B = len(positive_block_ids)
+                        # get the total number of volumes received in the last 
+                        # *expected_vols* number of TRs, and count how many
+                        # belong to the expected task_block_id
+                        task_block_vols_recvd = np.sum(np.array(in_vol_block_ids[-expected_vols:]) == task_block_id)
                         
-                        # initialise a design matrix time series array
-                        X_task = np.zeros((len(in_vol_block_ids), B))
-                        
-                        # # for each task block that's been done
-                        for b_idx, b in enumerate(positive_block_ids):
+                        # if the last *expected_vols* TRs all belong to the current 
+                        # task_block_id then we have all the volumes for the block
+                        if task_block_vols_recvd == expected_vols:
                             
-                            # get the indexes in the time series where this
-                            # task block happened
-                            v_idx = np.where(np.array(in_vol_block_ids) == b)[0]
+                            # when we have the number of volumes for the block,
+                            # send end_block signal to acquisition child process
+                            self._acq_cmd_parent.send({
+                                "command": "end_block", # end_block sets idle state in the child process
+                                })
                             
-                            # get the hrf design for this task block
-                            hrf = task_design_matrices[b][:, 0]
+                            # when the task is done set the current_block_id to idle
+                            # this triggers choice of next task
+                            current_block_state = 'idle'
                             
-                            # fill the ts design matrix at the given indexes,
-                            # for the given task block, with the hrf design
-                            X_task[v_idx, b_idx] = hrf[:v_idx.shape[0]]
+                            # get the unique block ids thus far
+                            unique_block_ids = np.unique(in_vol_block_ids)
                             
-                        # make the polynomial for the time series
-                        p = self.config.poly_order
-                        t = np.linspace(-1, 1, len(in_vol_block_ids))
-                        P = np.polynomial.legendre.legvander(t, p)
-                        X_poly = P[:, 1:]
-                        
-                        # make a constant for the ts
-                        X_const = np.ones((len(in_vol_block_ids), 1))
-                        
-                        # set the motion regressor for the whole time series
-                        #X_motion = np.zeros((len(in_vol_block_ids), 1)) # TODO: swap this out for motion regressors from the affine from acq child proc
+                            # remove -1 and 0 block id's (dummy and idle)
+                            positive_block_ids = unique_block_ids[unique_block_ids > 0]
+                            positive_block_ids.sort()
+                            
+                            # number of task blocks so far
+                            B = len(positive_block_ids)
+                            
+                            # initialise a design matrix time series array
+                            X_task = np.zeros((len(in_vol_block_ids), B))
+                            
+                            # # for each task block that's been done
+                            for b_idx, b in enumerate(positive_block_ids):
+                                
+                                # get the indexes in the time series where this
+                                # task block happened
+                                v_idx = np.where(np.array(in_vol_block_ids) == b)[0]
+                                
+                                # get the hrf design for this task block
+                                hrf = task_design_matrices[b][:, 0]
+                                
+                                # fill the ts design matrix at the given indexes,
+                                # for the given task block, with the hrf design
+                                X_task[v_idx, b_idx] = hrf[:v_idx.shape[0]]
+                                
+                            # make the polynomial for the time series
+                            p = self.config.poly_order
+                            t = np.linspace(-1, 1, len(in_vol_block_ids))
+                            P = np.polynomial.legendre.legvander(t, p)
+                            X_poly = P[:, 1:]
+                            
+                            # make a constant for the ts
+                            X_const = np.ones((len(in_vol_block_ids), 1))
+                            
+                            # set the motion regressor for the whole time series
+                            #X_motion = np.zeros((len(in_vol_block_ids), 1)) # TODO: swap this out for motion regressors from the affine from acq child proc
+    
+                            # stack the design matrix and the nuisance regressors
+                            X = np.column_stack([
+                                X_task,
+                                X_const,
+                                X_poly,
+                                #X_motion
+                            ])
+                            
+                            # we need to add in a placeholder for the None objects in in_vol_data
+                            # that came from dummy
+                            # determine example shape from first non-None entry
+                            # determine example shape from first non-None entry
+                            example_shape = next(v.shape for v in in_vol_data if v is not None)
+                            
+                            for vol_idx, vol in enumerate(in_vol_data):
+                                
+                                if vol is None:
+                                    
+                                    vol_fill = np.zeros(example_shape)
+                                    
+                                    in_vol_data[vol_idx] = vol_fill
+                            
+                            # flatten each row to 1D (if needed)
+                            in_vol_data_arr = np.hstack(in_vol_data).T
+                            
+                            # outputs a scalar value per task block that has been visited
+                            task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B)
+                            
+                            task_blocks_visited_coords.append([metadata["dimension_values"][dim] for dim in dims])
+                else:
+                    time.sleep(0.01) # avoid busy wait for a volume
+        
+        except BaseException:
+            self.cleanup()
+            raise
 
-                        # stack the design matrix and the nuisance regressors
-                        X = np.column_stack([
-                            X_task,
-                            X_const,
-                            X_poly,
-                            #X_motion
-                        ])
-                        
-                        # we need to add in a placeholder for the None objects in in_vol_data
-                        # that came from dummy
-                        # determine example shape from first non-None entry
-                        # determine example shape from first non-None entry
-                        example_shape = next(v.shape for v in in_vol_data if v is not None)
-                        
-                        for vol_idx, vol in enumerate(in_vol_data):
-                            
-                            if vol is None:
-                                
-                                vol_fill = np.zeros(example_shape)
-                                
-                                in_vol_data[vol_idx] = vol_fill
-                        
-                        # flatten each row to 1D (if needed)
-                        in_vol_data_arr = np.hstack(in_vol_data).T
-                        
-                        # outputs a scalar value per task block that has been visited
-                        task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B)
-            else:
-                time.sleep(0.01) # avoid busy wait for a volume
-            
+        
     # ==============================================================
     # SUPPORT METHODS
     # ==============================================================
@@ -449,20 +455,41 @@ class Main:
             logger.warning("PresentationManager did not confirm start within timeout.")
     
     def cleanup(self):
+        self.logger.info("[MAIN] Cleaning up pipeline...")
+    
+        # 1. Ask children to shut down cleanly
         try:
-            try:
-                self._presentation_proc.join(timeout=5)
-            except Exception as e:
-                self.logger.warning(f"Error shutting down PresentationManager: {e}")
-            if hasattr(self, "_pres_proc"):
-                self.pres_proc.terminate()
-                self.pres_proc.join()
-            if hasattr(self, "_acq_proc"):
-                self._acq_proc.terminate()
-                self._acq_proc.join()
-            self.logger.info("[MAIN] Pipeline cleanup completed")
+            if hasattr(self, "_pres_cmd_parent"):
+                self._pres_cmd_parent.send({"command": "shutdown"})
+            if hasattr(self, "_acq_cmd_parent"):
+                self._acq_cmd_parent.send({"command": "shutdown"})
         except Exception as e:
-            self.error_handler.handle_error(e, "pipeline cleanup")
+            self.logger.warning(f"[MAIN] Failed to send shutdown command: {e}")
+    
+        # 2. Give them time to exit on their own
+        for proc, name in [
+            (getattr(self, "_pres_proc", None), "PresentationManager"),
+            (getattr(self, "_acq_proc", None), "Acquisition"),
+        ]:
+            if proc is None:
+                continue
+    
+            proc.join(timeout=3)
+    
+            # 3. Escalate only if needed
+            if proc.is_alive():
+                self.logger.warning(f"[MAIN] {name} still alive, forcing terminate()")
+                proc.terminate()
+                proc.join(timeout=2)
+    
+                if proc.is_alive():
+                    self.logger.error(f"[MAIN] {name} could not be killed")
+    
+        self.logger.info("[MAIN] Pipeline cleanup completed")
+
+
+
+
 
 # ---------------------------------------------------------------------
 # Script entry point

@@ -57,7 +57,7 @@ class Agent:
     # Task selection
     # -------------------------------------------------------------
     
-    def choose_next_task(self, X, y, exp_space, burn_in_flag):
+    def choose_next_task(self, X, y, exp_space, task_space, burn_in_flag):
         # Example:
         # X: shape (n_samples, 3), task coordinates for each sampled block
         # y: shape (n_samples,), metric values per block
@@ -106,6 +106,11 @@ class Agent:
                 y_normed = (y - np.mean(y)) / std
             
             gpr = GaussianProcessRegressor(kernel=kernel, random_state=0, normalize_y=False)
+            
+            print(f'X: {len(X)}')
+            
+            print(f'y_normed: {y_normed.shape}')
+            
             gpr.fit(X, y_normed)
             
             # Predict mean and std over full experimental space
@@ -114,7 +119,7 @@ class Agent:
             # Use UCB acquisition function to choose next exploration point
             next_point_idx = np.argmax(PredResponse + StdResponse * kappa)
             
-            task_id = self.task_space["tasks"][next_point_idx]["task_id"]
+            task_id = task_space["tasks"][next_point_idx]["task_id"]
             
             self.logger.info(f"[MAIN] 🤖 Agent chose task: {task_id}")
         

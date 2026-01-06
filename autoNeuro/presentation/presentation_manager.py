@@ -370,6 +370,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, log_que
     
     logger.info("[PRES] Child process logger initialised and connected to parent QueueListener.")
 
+    running = True
 
     try:
         # --- Create window on the selected screen ---

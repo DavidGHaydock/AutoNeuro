@@ -10,8 +10,6 @@ This script will:
 To modify settings, edit the config.py file in the autoNeuro/core directory.
 """
 
-
-
 import sys
 import os
 
