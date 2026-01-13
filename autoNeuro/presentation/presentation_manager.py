@@ -21,6 +21,8 @@ import time
 import traceback
 from typing import List, Optional, Callable
 import logging
+import tempfile
+import os
 
 from io import BytesIO
 
@@ -33,8 +35,10 @@ import io
 import sounddevice as sd
 import soundfile as sf
 
+from core.config import config
+
 # project internal logging functions
-from utils.logging_utils import setup_child_process_logger
+from utils.logging_utils import setup_logging_for_component
 from logging.handlers import QueueHandler
 
 
@@ -220,29 +224,40 @@ class PresentationRenderer:
     def __init__(self, window):
         self.window = window
         self.sprite = None
+        self.current_stim_id = None  # track which stimulus is displayed
 
     def draw(self, state: str, data: Optional[dict]):
-        """
-        Draws the appropriate content for the current state.
-        - If stimulus data is present, tries to display it as an image.
-        - Otherwise, displays state-specific text.
-        """
         self.window.clear()
 
         if state == 'stimulus' and data and data.get('stimulus_data'):
-            try:
-                # Convert bytes to a Pyglet image and display it centered
-                image_stream = BytesIO(data.get('stimulus_data'))
-                image = pyglet.image.load('_', file=image_stream)
-                self.sprite = pyglet.sprite.Sprite(image)
-                self.sprite.x = (self.window.width - self.sprite.width) // 2
-                self.sprite.y = (self.window.height - self.sprite.height) // 2
+            stim_id = id(data.get('stimulus_data'))  # or some unique identifier
+            if self.current_stim_id != stim_id:
+                self.current_stim_id = stim_id
+                try:
+                    image_bytes = data.get('stimulus_data')
+                    image_stream = BytesIO(image_bytes)
+            
+                    header = image_bytes[:6]
+                    if header[:3] == b'GIF':
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=".gif") as tmp:
+                            tmp.write(image_bytes)
+                            tmp_path = tmp.name
+                        animation = pyglet.image.load_animation(tmp_path)
+                        self.sprite = pyglet.sprite.Sprite(animation)
+                        os.remove(tmp_path)
+                    else:
+                        image = pyglet.image.load('_', file=image_stream)
+                        self.sprite = pyglet.sprite.Sprite(image)
+
+                    # Center the sprite
+                    self.sprite.x = (self.window.width - self.sprite.width) // 2
+                    self.sprite.y = (self.window.height - self.sprite.height) // 2
+                except Exception as e:
+                    self._draw_text(f"Error displaying stimulus: {e}", font_size=32)
+
+            if self.sprite:
                 self.sprite.draw()
-            except Exception as e:
-                # If image rendering fails, show an error message
-                self._draw_text(f"Error displaying stimulus: {e}", font_size=32)
         else:
-            # Display state-appropriate text label
             label_text, font_size = self._label_for_state(state, data)
             self._draw_text(label_text, font_size)
 
@@ -325,7 +340,7 @@ class AudioPlaybackManager:
 #  MAIN PROCESS ENTRY POINT
 # =========================================================
 
-def run_presentation_manager_process(cmd_conn, status_conn, window_size, config, logs_folder=None, log_queue=None):
+def run_presentation_manager_process(cmd_conn, status_conn, window_size, log_queue=None):
     """
     Unified entry point for the presentation process.
     - Creates the Pyglet window
@@ -339,12 +354,11 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
         window_size: (width, height) tuple for display
         config: Configuration object with screen_number and keypress_code attributes
     """
-
+    
     
     # --- Proper child-process logger setup ---
-    logger = setup_child_process_logger(
-        logs_dir=logs_folder or ".",
-        logger_name="PresentationManager",
+    logger = setup_logging_for_component(
+        component_name="PresentationManager",
         add_console_handler=False  # child won't print directly to its own stdout
     )
     
@@ -354,8 +368,9 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
         qh.setLevel(logging.INFO)
         logger.addHandler(qh)
     
-    logger.info("[PresentationManager] Child process logger initialized and connected to parent QueueListener.")
+    logger.info("[PRES] Child process logger initialised and connected to parent QueueListener.")
 
+    running = True
 
     try:
         # --- Create window on the selected screen ---
@@ -498,7 +513,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, config,
     except Exception as e:
         # Report any unhandled errors upstream
         print(traceback.format_exc())
-        status_conn.send({'status': 'error', 'error': str(e)})
+        logger.error({'status': 'error', 'error': str(e)})
 
     finally:
         # Ensure pipes are closed when the process ends

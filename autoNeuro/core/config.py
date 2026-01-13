@@ -34,9 +34,10 @@ class Config:
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
-    tr_in_seconds: Optional[float] = 1.0
+    tr_in_seconds: Optional[float] = 1.25
     n_dummy_seconds: Optional[int] = 8
-    image_dimensions: tuple = (64, 64, 32)
+    image_dimensions: tuple = (64, 64, 40)
+    handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)
     
@@ -45,9 +46,12 @@ class Config:
     
     # Preprocessing & metrics
     target_metric: str = "two_regions_glm_diff"
-    agent_type: str = "bayesian"
+    poly_order: int = 2
     
     agent_threshold: float = 0.1  # only used if using random selector
+    len_scale_fraction=0.5
+    ucb_kappa=2.0
+    matern_nu=2.0
     
     # These are populated dynamically in __post_init__
     n_burn_in_tasks: int = field(init=False)
@@ -69,19 +73,20 @@ class Config:
 
         # --- Define Bayesian optimisation settings ---
         self.bayesian_optimisation = {
-            "kernel_type": "matern",      # rougher functions than RBF; better for discrete-ish spaces
-            "kernel_nu": 1.5,             # standard, flexible
-            "white_noise": 0.0,           # prefer GP alpha for observation noise (see below)
-            "acquisition_function": "ei", # Expected Improvement works well once GP has some data
+            "kernel_type": "matern",      
+            "kernel_nu": 1.5,             
+            "kernel_length_scale_bounds": [0.1, 1],
+            "white_noise": 0.0,           
+            "acquisition_function": "ucb", # Expected Improvement works well once GP has some data
             "ei_xi": 0.05,                # slightly exploratory EI (will decay; see schedule below)
             "ucb_kappa": 2.5,             # used only if you switch to UCB
             "pi_xi": 0.05,                # not used unless you try PI
             "gp_alpha": 0.02,             # assume noisy metric (fMRI); more stable fits
             "gp_n_restarts": 15,          # a good balance
-            "min_samples_for_gp": self.n_burn_in_tasks  # keep as you have it
+            "min_samples_for_gp": self.n_burn_in_tasks,  # keep as you have it
         }
-
-
+        
+        
     def validate(self):
         """Quick validation for required fields."""
         if self.tr_in_seconds is None or self.n_dummy_seconds is None:
