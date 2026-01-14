@@ -27,7 +27,7 @@ from processing.acquisition import run_acquisition_process
 
 from utils.logging_utils import get_log_queue, setup_logging_for_component, LoggerSetup
 from utils.error_handling import ErrorHandler
-from utils.saving_utils import create_base_results_folder
+from utils.saving_utils import create_base_results_folder, save_pickle
 
 
 class Main:
@@ -55,7 +55,7 @@ class Main:
         screens = display.get_screens()
         screen = screens[config.screen_number]
         window_size = (screen.width, screen.height)
-
+        
         # === PresentationManager child Process setup ===
         self._pres_cmd_parent, self.pres_cmd_child = Pipe()
         self._pres_status_parent, self.pres_status_child = Pipe() 
@@ -69,6 +69,7 @@ class Main:
                 get_log_queue(),
             ),
         )
+        
         self._pres_proc.start()
         pres_ready_msg = self._pres_status_parent.recv()
         assert pres_ready_msg["status"] == "ready"
@@ -138,45 +139,50 @@ class Main:
     
     def run(self):
         try:
-            current_block_state = 'dummy' # initialised to start with dummies
+            # initialise counters and flags
+            current_block_state = 'dummy'
             task_block_id = 0
             received_dummies = 0
             task_blocks_completed = 0
+            burn_in_count = 0
+            n_burn_in_tasks = self.config.n_burn_in_tasks
+            self.next_task = None
             
+            # initialise data objects for task loop
             in_vol_data = []
             in_vol_ids = []
             in_vol_block_ids = []
             in_vol_task_names = []
             task_design_matrices = {}
-            
-            burn_in_count = 0
-            n_burn_in_tasks = self.config.n_burn_in_tasks
+            task_blocks_visited_coords = []
+            task_blocks_visited_metrics = []
             
             # get the config set number of volumes for dummy block
             expected_dummies = int(np.ceil(self.config.n_dummy_seconds/self.config.tr_in_seconds))
             
-            self.next_task = None
-            
-            task_blocks_visited_coords = []
-            task_blocks_visited_metrics = []
-            
             dims = self.task_space["dimensions"]
-            all_coords = np.array([
-                [task["dimension_values"][dim] for dim in dims]
-                for task in self.task_space["tasks"]
-            ])
             
+            # ----------------
+            # Task Block Loop
+            # ----------------
             while task_blocks_completed < self.config.total_task_blocks:
                 
-                if self._check_quit_signal():
-                    break
-                
-                # wait until we receive a volume from the acquistion child process
+                # ----------------------
+                # Wait to receive volume
+                # ----------------------
                 if self._acq_data_parent.poll():
                     
-                    # VOLUME IN FROM ACQUISITION
+                    # Volume in from acquisition process via pipe
                     incoming_vol = self._acq_data_parent.recv()
                     
+                    if incoming_vol is None:
+                        continue
+                    
+                    if incoming_vol.get("type") != "volume":
+                        self.logger.info(f"[MAIN] Ignoring non-volume message from ACQ: {incoming_vol}")
+                        continue
+                    
+                    # extract all information from incoming volume
                     vol_idx = incoming_vol["volume_idx"]
                     acq_block_id = incoming_vol["block_id"]
                     acq_task_name = incoming_vol["task_name"]
@@ -190,18 +196,32 @@ class Main:
                     in_vol_block_ids.append(acq_block_id)
                     in_vol_task_names.append(acq_task_name)
                     
+                    save_pickle(in_vol_data, 'm1_v1')
+                    save_pickle(in_vol_ids, 'vol_ids')
+                    save_pickle(in_vol_block_ids, 'block_ids')
+                    save_pickle(in_vol_task_names, 'task_names')
+                    
+                    
+                    
+                    # ----------------------
+                    # Check which state we are in
+                    # ----------------------
+                    
                     # --- Dummy state ---
-                    if acq_block_id == -1: # dummy - needs to be from in_vol so we confirm receiving the signal from the volume itself
-                        received_dummies += 1
+                    if acq_block_id == -1: # -1 block id indicates dummy state
+                        received_dummies += 1 # iterate counter
                         
-                        # when we've done with dummies move to another task 
+                        # receive dummies until we receive the expected n_vols
                         if received_dummies == expected_dummies: 
                             
+                            # on total number of dummy volumes being received
+                            # switch the block state to idle
                             current_block_state = 'idle'
                             
                             self.logger.info("Dummy data block completed by volume count.")
                             
-                            # ending a block sets internal state to idle
+                            # send an end block signal to acq process
+                            # this sets acq internal state to idle
                             self._acq_cmd_parent.send({
                                 "command": "end_block"
                                 })
@@ -209,19 +229,22 @@ class Main:
                     # --- Idle state ---
                     elif current_block_state == 'idle':
                         
-                        # when we're idle we need to then initate a new task block
+                        # when we're idle we need to initate a new task block
+                        
+                        save_pickle(task_blocks_visited_coords, 'visited_coords')
+                        save_pickle(task_blocks_visited_metrics, 'visited_metrics')
                         
                         # first select the next task
                         
-                        # check if we're in burn in
+                        # check if we're in burn-in (initial set of user defined tasks)
                         if burn_in_count < n_burn_in_tasks:
                             
-                            # if we're in burn-in, choose next task with flag as true
+                            # if we're in burn-in, choose next task
+                            # make sure burn-in flag as true
                             self.next_task = self.agent.choose_next_task(
-                                X=task_blocks_visited_coords,
-                                y=task_blocks_visited_metrics,
-                                exp_space=all_coords,
-                                task_space=self.task_space,
+                                X=task_blocks_visited_coords, # coordinates visited
+                                y=task_blocks_visited_metrics, # brain metric for each coord visited
+                                task_space=self.task_space, # task space object
                                 burn_in_flag=True
                             )
                             
@@ -237,9 +260,8 @@ class Main:
                             self.next_task = self.agent.choose_next_task(
                                 X=task_blocks_visited_coords,
                                 y=task_blocks_visited_metrics,
-                                exp_space=all_coords,
                                 task_space=self.task_space,
-                                burn_in_flag=False
+                                burn_in_flag=False # burn in false
                             )
                             
                             self.logger.info(f'[MAIN] next coord = {self.next_task}')
@@ -253,7 +275,7 @@ class Main:
                         
                         self.logger.info(f'[MAIN] expecting {expected_vols} for current task block')
                         
-                        # iterate the block id for the block that has just been started
+                        # iterate the block id for the block
                         task_block_id += 1
                         
                         # send the presentation plan for the chosen task to 
@@ -278,10 +300,12 @@ class Main:
                         # move into the task state
                         current_block_state = 'task'
                         
+                        # grab the pregenerated design matrix from above metadata obj
                         design_path = Path("tasks", metadata["hrf_convolved_design"])
                         
                         # load the design matrix
                         design_matrix = np.load(design_path)
+                        # append the design matrix to a list per block
                         task_design_matrices[task_block_id] = design_matrix
                         
                     # --- Task state ---
@@ -295,6 +319,8 @@ class Main:
                         # if the last *expected_vols* TRs all belong to the current 
                         # task_block_id then we have all the volumes for the block
                         if task_block_vols_recvd == expected_vols:
+                            
+                            task_blocks_completed += 1
                             
                             # when we have the number of volumes for the block,
                             # send end_block signal to acquisition child process
@@ -367,19 +393,25 @@ class Main:
                                     
                                     in_vol_data[vol_idx] = vol_fill
                             
-                            # flatten each row to 1D (if needed)
+                            # flatten each row to 1D
                             in_vol_data_arr = np.hstack(in_vol_data).T
                             
                             # outputs a scalar value per task block that has been visited
                             task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B)
                             
                             task_blocks_visited_coords.append([metadata["dimension_values"][dim] for dim in dims])
+                
+                    self._check_quit_signal()
+ 
                 else:
                     time.sleep(0.01) # avoid busy wait for a volume
         
-        except BaseException:
-            self.cleanup()
-            raise
+        except Exception as e:
+           self.logger.error(f"[MAIN] Exception in run loop: {e}")
+   
+        # Call cleanup only after experiment is done / quit
+        self.cleanup()
+
 
         
     # ==============================================================
@@ -390,15 +422,17 @@ class Main:
         try:
             if self._pres_status_parent and self._pres_status_parent.poll():
                 status = self._pres_status_parent.recv()
-                
+    
+                # Only log — do NOT break experiment loop
                 if status.get("status") == "quit_requested":
-                    self.logger.info("[MAIN] Quit signal received from PresentationManager.")
-                    self.quit_requested = True
-                    return True
-                
+                    self.logger.info("[MAIN] PresentationManager requested quit (presentation ended).")
+                    return False
+    
         except Exception as e:
             self.logger.warning(f"Error checking quit signal: {e}")
+    
         return False
+
     
     def _load_task_space(self):
         """
@@ -484,8 +518,9 @@ class Main:
     
                 if proc.is_alive():
                     self.logger.error(f"[MAIN] {name} could not be killed")
-    
+                    
         self.logger.info("[MAIN] Pipeline cleanup completed")
+        sys.exit(0)
 
 
 

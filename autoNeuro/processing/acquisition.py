@@ -126,6 +126,7 @@ class DataAcquisition:
                                 experiment_folder=debug_folder
                             )
                             
+                            
                             t1 = time.time()
                             self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {volume_idx} took {t1 - t0:.3f}s")
                             # set flag to true so this never happens again
@@ -225,8 +226,14 @@ class DataAcquisition:
             if hasattr(self, "scanner_process") and self.scanner_process and self.scanner_process.is_alive():
                 self.scanner_process.terminate()
                 self.scanner_process.join()
+            
             if hasattr(self, "acq_pipe_") and self.acq_pipe:
                 self.acq_pipe.close()
+            
+            if hasattr(self, "listener_thread") and self.listener_thread.is_alive():
+                self.logger.info("Waiting for listener thread to join...")
+                self.listener_thread.join()
+            
             self.logger.info("Scanner acquisition resources cleaned up")
         except Exception as e:
             self.error_handler.handle_error(e, "acquisition cleanup")
