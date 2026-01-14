@@ -54,7 +54,7 @@ DEFAULT_ISI = 1.0
 
 ISI_JITTER_RANGE = (-0.3, 0.3) # RANGE AROUND THE DEFAULT ISI
 
-TR = 1.25  # seconds per volume
+TR = 1  # seconds per volume
 
 # Drift regressors (polynomial baseline terms)
 ADD_DRIFT_TERMS = True     # set False to disable

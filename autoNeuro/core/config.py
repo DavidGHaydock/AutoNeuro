@@ -12,7 +12,7 @@ import json
 class Config:
     # Core experiment parameters
     modality: str = "fmri"
-    offline_mode: bool = True
+    offline_mode: bool = False
     base_dir: str = "."
     
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
@@ -30,13 +30,15 @@ class Config:
     timing_tolerance: float = 0.1
 
     # Display & stimulus
-    screen_number: int = 0
+    screen_number: int = 1
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
-    tr_in_seconds: Optional[float] = 1.25
+    tr_in_seconds: Optional[float] = 1
     n_dummy_seconds: Optional[int] = 8
-    image_dimensions: tuple = (64, 64, 40)
+    image_dimensions: tuple = (106, 106, 48)
+    epi_spacing = [2, 2, 2]
+    direction = [[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]]
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)
@@ -70,6 +72,21 @@ class Config:
         except FileNotFoundError:
             print(f"⚠️  Initial samples file not found at {self.initial_samples_path}. Using 5 burn-in tasks.")
             self.n_burn_in_tasks = 2
+
+        # --- Define Bayesian optimisation settings ---
+        self.bayesian_optimisation = {
+            "kernel_type": "matern",      
+            "kernel_nu": 1.5,             
+            "kernel_length_scale_bounds": [0.1, 1],
+            "white_noise": 0.0,           
+            "acquisition_function": "ucb", # Expected Improvement works well once GP has some data
+            "ei_xi": 0.05,                # slightly exploratory EI (will decay; see schedule below)
+            "ucb_kappa": 2.5,             # used only if you switch to UCB
+            "pi_xi": 0.05,                # not used unless you try PI
+            "gp_alpha": 0.02,             # assume noisy metric (fMRI); more stable fits
+            "gp_n_restarts": 15,          # a good balance
+            "min_samples_for_gp": self.n_burn_in_tasks,  # keep as you have it
+        }
         
         
     def validate(self):

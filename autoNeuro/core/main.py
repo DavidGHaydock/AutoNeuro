@@ -200,9 +200,7 @@ class Main:
                     save_pickle(in_vol_ids, 'vol_ids')
                     save_pickle(in_vol_block_ids, 'block_ids')
                     save_pickle(in_vol_task_names, 'task_names')
-                    
-                    
-                    
+
                     # ----------------------
                     # Check which state we are in
                     # ----------------------
@@ -307,6 +305,11 @@ class Main:
                         design_matrix = np.load(design_path)
                         # append the design matrix to a list per block
                         task_design_matrices[task_block_id] = design_matrix
+
+                        if design_matrix.shape[0] > expected_vols:
+                            self.logger.warning(f'expected volumes: {expected_vols} is inconsistent with the design matrix length: design_matrix.shape[0] - assuming design_matrix length is correct.')
+                            expected_vols = design_matrix.shape[0]
+
                         
                     # --- Task state ---
                     elif current_block_state == 'task':
@@ -341,9 +344,10 @@ class Main:
                             
                             # number of task blocks so far
                             B = len(positive_block_ids)
-                            
+                            n_vols = len(in_vol_block_ids)
+
                             # initialise a design matrix time series array
-                            X_task = np.zeros((len(in_vol_block_ids), B))
+                            X_task = np.zeros((n_vols, B))
                             
                             # # for each task block that's been done
                             for b_idx, b in enumerate(positive_block_ids):
@@ -351,17 +355,21 @@ class Main:
                                 # get the indexes in the time series where this
                                 # task block happened
                                 v_idx = np.where(np.array(in_vol_block_ids) == b)[0]
-                                
+
                                 # get the hrf design for this task block
                                 hrf = task_design_matrices[b][:, 0]
-                                
+
+                                print(f'DEBUG: HRF shape: {hrf.shape}, v_idx shape: {v_idx.shape}')
+
+                                n_hrf = hrf.shape[0]
+
                                 # fill the ts design matrix at the given indexes,
                                 # for the given task block, with the hrf design
-                                X_task[v_idx, b_idx] = hrf[:v_idx.shape[0]]
+                                X_task[v_idx[:n_hrf], b_idx] = hrf
                                 
                             # make the polynomial for the time series
                             p = self.config.poly_order
-                            t = np.linspace(-1, 1, len(in_vol_block_ids))
+                            t = np.linspace(-1, 1, n_vols)
                             P = np.polynomial.legendre.legvander(t, p)
                             X_poly = P[:, 1:]
                             

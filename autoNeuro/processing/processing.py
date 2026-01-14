@@ -16,6 +16,8 @@ from nilearn import plotting
 from utils.error_handling import ErrorHandler
 from utils.saving_utils import save_registration_transform
 
+from core.config import config
+
 
 class Preprocessor:
     """
@@ -79,11 +81,10 @@ class FMRIProcessor(Preprocessor):
             self.debug_dir = experiment_folder if experiment_folder is not None else base_dir
             
             # make the first volume an ants object for saving
-            epi_first_vol = ants.from_numpy(brain)
+            epi_first_vol = ants.from_numpy(brain, direction=config.direction, spacing=config.epi_spacing)
             
             # Save the native reference for clarity/QA
             ants.image_write(epi_first_vol, os.path.join(self.debug_dir, "native_first_vol.nii.gz"))
-            
             
             mask_image_directory = os.path.join(base_dir, 'Data', 'mask')
             self.mask_img_name = self._folder_image_checker(mask_image_directory)
@@ -180,7 +181,13 @@ class FMRIProcessor(Preprocessor):
         except Exception as e:
             self.error_handler.log_critical(e, "fMRI initialisation")
             raise
-            
+
+
+    def _reindex_array(self, idx):
+        reindex = np.asarray([31,11,39,19,47,27,7,35,15,43,23,3,30,10,38,18,46,26,6,34,14,42,22,2,29,9,37,17,45,25,5,33,13,41,21,1,28,8,36,16,44,24,4,32,12,40,20,0])
+
+        return reindex[idx]
+
     # -------------------------------------------------------------------------
     # REAL-TIME PREPROCESSING (subsequent volumes)
     # -------------------------------------------------------------------------
@@ -402,9 +409,9 @@ class FMRIProcessor(Preprocessor):
                 # Load standard image
                 stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
                 standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
-                
+
                 # Convert brain to ANTs image (native space)
-                initial_volume = ants.from_numpy(brain, spacing=standard_img.spacing, direction=standard_img.direction)
+                initial_volume = ants.from_numpy(brain, spacing=config.epi_spacing, direction=config.direction)
                 
                 # 2. deformable registration (fine alignment)
                 self._log_info("Performing deformable registration...")
