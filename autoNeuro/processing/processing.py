@@ -182,12 +182,6 @@ class FMRIProcessor(Preprocessor):
             self.error_handler.log_critical(e, "fMRI initialisation")
             raise
 
-
-    def _reindex_array(self, idx):
-        reindex = np.asarray([31,11,39,19,47,27,7,35,15,43,23,3,30,10,38,18,46,26,6,34,14,42,22,2,29,9,37,17,45,25,5,33,13,41,21,1,28,8,36,16,44,24,4,32,12,40,20,0])
-
-        return reindex[idx]
-
     # -------------------------------------------------------------------------
     # REAL-TIME PREPROCESSING (subsequent volumes)
     # -------------------------------------------------------------------------
@@ -405,7 +399,10 @@ class FMRIProcessor(Preprocessor):
                 # Load mask image
                 mask_image_directory = os.path.join(base_directory, 'Data', 'mask')
                 mask_img = ants.image_read(os.path.join(mask_image_directory, mask_name))
-                
+
+                # Resample mask to match EPI spacing
+                mask_img = ants.resample_image(mask_img, config.epi_spacing)
+
                 # Load standard image
                 stand_image_directory = os.path.join(base_directory, 'Data', 'standardImage')
                 standard_img = ants.image_read(os.path.join(stand_image_directory, standard_name))
@@ -418,7 +415,7 @@ class FMRIProcessor(Preprocessor):
                 deform_reg = ants.registration(
                     fixed=initial_volume,
                     moving=standard_img,
-                    type_of_transform='SyN'
+                    type_of_transform='SyNRA'
                 )
                 
                 # Warp the mask using the same transforms (standard → native)

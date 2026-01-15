@@ -221,6 +221,7 @@ class DataAcquisition:
         # Yield as queue fills (non-blocking, will wait forever for first data)
         while True:
             volume = queue.get()
+            volume = volume[:, :, self.config.slice_reindex]  # reindex slices to correct anatomical order
             self.logger.info("[DAQ] Yielding volume from queue")
             yield volume
 

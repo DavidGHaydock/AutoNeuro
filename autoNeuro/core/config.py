@@ -39,6 +39,7 @@ class Config:
     image_dimensions: tuple = (106, 106, 48)
     epi_spacing = [2, 2, 2]
     direction = [[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]]
+    slice_reindex = [31,11,39,19,47,27,7,35,15,43,23,3,30,10,38,18,46,26,6,34,14,42,22,2,29,9,37,17,45,25,5,33,13,41,21,1,28,8,36,16,44,24,4,32,12,40,20,0]
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)
