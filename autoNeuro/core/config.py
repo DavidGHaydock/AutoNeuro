@@ -12,7 +12,7 @@ import json
 class Config:
     # Core experiment parameters
     modality: str = "fmri"
-    offline_mode: bool = True
+    offline_mode: bool = False
     base_dir: str = "."
     
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
@@ -34,9 +34,11 @@ class Config:
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
 
     # fMRI-specific
-    tr_in_seconds: Optional[float] = 1.25
+    tr_in_seconds: Optional[float] = 1
     n_dummy_seconds: Optional[int] = 8
-    image_dimensions: tuple = (64, 64, 40)
+    image_dimensions: tuple = (106, 106, 48)
+    epi_spacing = [2, 2, 2]
+    direction = [[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]]
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
     max_wait_time: float = 300.0  # acquisition pipe timeout (seconds)

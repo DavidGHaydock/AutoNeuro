@@ -16,6 +16,7 @@ from core.config import config
 
 from utils.error_handling import ErrorHandler
 from utils.logging_utils import setup_logging_for_component
+from utils.saving_utils import save_glm_step
 
 class MetricsCalculator:
     """
@@ -74,59 +75,51 @@ class MetricsCalculator:
     def _two_regions_glm_diff(self, data: np.ndarray, design_matrix: np.ndarray, n_blocks: int) -> np.ndarray:
         """
         Compute task-related difference between two regions using a GLM.
-    
-        Parameters
-        ----------
-        data : np.ndarray
-            Time series of the regions. Shape: (T, 2), where T = number of TRs.
-        design_matrix : np.ndarray
-            Full GLM design matrix including:
-            - X_task (HRF regressors per block, first n_blocks columns)
-            - constant, polynomial, motion regressors (remaining columns)
-            Shape: (T, n_regressors)
-        n_blocks : int
-            Number of task blocks that have been presented so far.
-    
-        Returns
-        -------
-        metrics : np.ndarray
-            Metric per block (z_a - z_b), shape: (n_blocks,)
+        Save intermediate steps for debugging per block.
         """
         try:
-            print(data.shape)
             region_a = data[:, 0]
             region_b = data[:, 1]
-            
-            print(design_matrix.shape)
     
-            # Fit GLM for each region
+            # --- Fit GLM ---
             betas_a, *_ = np.linalg.lstsq(design_matrix, region_a, rcond=None)
             betas_b, *_ = np.linalg.lstsq(design_matrix, region_b, rcond=None)
+            save_glm_step("betas", n_blocks, {"betas_a": betas_a.tolist(), "betas_b": betas_b.tolist()})
     
+            # --- Residuals ---
             residuals_a = region_a - design_matrix @ betas_a
             residuals_b = region_b - design_matrix @ betas_b
+            save_glm_step("residuals", n_blocks, {"residuals_a": residuals_a.tolist(), "residuals_b": residuals_b.tolist()})
     
+            # --- Sigma squared ---
             df_a = len(region_a) - design_matrix.shape[1]
             df_b = len(region_b) - design_matrix.shape[1]
-    
             sigma2_a = np.sum(residuals_a**2) / df_a
             sigma2_b = np.sum(residuals_b**2) / df_b
+            save_glm_step("sigma2", n_blocks, {"sigma2_a": float(sigma2_a), "sigma2_b": float(sigma2_b)})
     
+            # --- Covariance matrices ---
             cov_a = sigma2_a * np.linalg.inv(design_matrix.T @ design_matrix)
             cov_b = sigma2_b * np.linalg.inv(design_matrix.T @ design_matrix)
+            save_glm_step("cov", n_blocks, {"cov_a": cov_a.tolist(), "cov_b": cov_b.tolist()})
     
+            # --- Compute t and z values ---
             metrics = np.zeros(n_blocks)
+            t_values = []
+            z_values = []
     
             for i in range(n_blocks):
-                # HRF beta is in the first n_blocks columns
                 t_a = betas_a[i] / np.sqrt(cov_a[i, i])
                 t_b = betas_b[i] / np.sqrt(cov_b[i, i])
-    
-                # convert t to z
                 z_a = norm.ppf(t_dist.cdf(t_a, df=df_a))
                 z_b = norm.ppf(t_dist.cdf(t_b, df=df_b))
-    
                 metrics[i] = z_a - z_b
+    
+                t_values.append([float(t_a), float(t_b)])
+                z_values.append([float(z_a), float(z_b)])
+    
+            save_glm_step("t_values", n_blocks, t_values)
+            save_glm_step("z_values", n_blocks, z_values)
     
             return metrics
     

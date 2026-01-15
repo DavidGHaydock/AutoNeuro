@@ -23,8 +23,9 @@ class DataAcquisition:
         self.results_folder = results_folder
         self.config = config
         self.error_handler = ErrorHandler(self.logger)
-        
-        
+        self.first_vol = True
+
+
     def _handle_data_stream(self, cmd_conn, data_conn, log_queue):
         """
         Handles incoming data from the scanner pipe.
@@ -44,7 +45,7 @@ class DataAcquisition:
             preproc_state = None
             is_initialised = False
             scan_start_time = None
-            volume_idx = 0
+            self.volume_idx = 0
             
             # make the debugging folder
             debug_folder = os.path.join(
@@ -94,14 +95,14 @@ class DataAcquisition:
                     
                     # --- Get the next volume ---
                     raw_volume = next(volume_iter)
-                    volume_idx += 1
+                    self.volume_idx += 1
                     
                     if scan_start_time is None:
                         scan_start_time = time.time()
                     arrival_time = time.time() - scan_start_time
                     
                     self.logger.info(
-                        f"[DAQ] Volume {volume_idx} arrived from scanner at {arrival_time:.3f}s | shape={raw_volume.shape}")
+                        f"[DAQ] Volume {self.volume_idx} arrived from scanner at {arrival_time:.3f}s | shape={raw_volume.shape}")
                     
                     # if the block information sent from the main process is -1 then it is to be considered dummy data
                     if current_block_id == -1:
@@ -114,7 +115,7 @@ class DataAcquisition:
                     # if we're not in dummy phase
                     else:
                         # the current volume index is used in labelling
-                        vol_idx_to_send = volume_idx
+                        vol_idx_to_send = self.volume_idx
                         task_name = current_task_name
                         # apply initialisation to the first volume - this is where native space is created
                         if not is_initialised:
@@ -126,8 +127,9 @@ class DataAcquisition:
                                 experiment_folder=debug_folder
                             )
                             
+                            
                             t1 = time.time()
-                            self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {volume_idx} took {t1 - t0:.3f}s")
+                            self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {self.volume_idx} took {t1 - t0:.3f}s")
                             # set flag to true so this never happens again
                             is_initialised = True
                             
@@ -139,7 +141,7 @@ class DataAcquisition:
                             processed = preprocessor.preprocess(raw_volume, preproc_state)
                             t1 = time.time()
                             
-                            self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {volume_idx} took {t1 - t0:.3f}s")
+                            self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {self.volume_idx} took {t1 - t0:.3f}s")
                         
                         self.logger.info("[DAQ] Sending processed volume to MAIN process...")
                         
@@ -191,10 +193,12 @@ class DataAcquisition:
         def process_gadgetron_data(gadgetron_link):
             image3d = np.zeros(dimensions)
             slice_idx = 0
-            
+
             for item in gadgetron_link:
-                
+
                 image3d[:, :, slice_idx] = item.data.squeeze()
+
+                #np.save(f'/Users/autoneuro/Desktop/gadgetron_out_test/slice_in_{self.volume_idx+1}_{slice_idx}.npy', item.data)
                 
                 if slice_idx == dimensions[2] - 1:
                     queue.put(np.copy(image3d))
@@ -219,14 +223,20 @@ class DataAcquisition:
             volume = queue.get()
             self.logger.info("[DAQ] Yielding volume from queue")
             yield volume
-                
+
     def cleanup(self) -> None:
         try:
             if hasattr(self, "scanner_process") and self.scanner_process and self.scanner_process.is_alive():
                 self.scanner_process.terminate()
                 self.scanner_process.join()
+            
             if hasattr(self, "acq_pipe_") and self.acq_pipe:
                 self.acq_pipe.close()
+            
+            if hasattr(self, "listener_thread") and self.listener_thread.is_alive():
+                self.logger.info("Waiting for listener thread to join...")
+                self.listener_thread.join()
+            
             self.logger.info("Scanner acquisition resources cleaned up")
         except Exception as e:
             self.error_handler.handle_error(e, "acquisition cleanup")

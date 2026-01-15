@@ -15,6 +15,7 @@ from sklearn.gaussian_process.kernels import Matern, WhiteKernel
 
 from core.config import config
 from utils.logging_utils import setup_logging_for_component
+from utils.saving_utils import save_agent_decision
 
 class Agent:
     def __init__(self):
@@ -57,13 +58,21 @@ class Agent:
     # Task selection
     # -------------------------------------------------------------
     
-    def choose_next_task(self, X, y, exp_space, task_space, burn_in_flag):
+    def choose_next_task(self, X, y, task_space, burn_in_flag):
         # Example:
         # X: shape (n_samples, 3), task coordinates for each sampled block
         # y: shape (n_samples,), metric values per block
-        # ExpSpace: shape (N, 3), all possible task coordinates
+        # task_space: task_space initially loaded object
+        # burn_in_flag: 
         
-
+        # get the task space dimensions, and the coordinates of the overall
+        # task space
+        dims = task_space["dimensions"]
+        exp_space = np.array([
+            [task["dimension_values"][dim] for dim in dims]
+            for task in task_space["tasks"]
+        ])
+        
         if burn_in_flag:
 
             # --- If burn-in list has items, pop next ---
@@ -87,15 +96,21 @@ class Agent:
             n_dims = exp_space.shape[1]
             length_scales = []
             
+            # for each axis in the task space
             for i in range(n_dims):
                 
+                # get the axis values on the given dimension
                 axis_vals = exp_space[:, i]
+                # and the limits of that axis
                 axis_range = axis_vals.max() - axis_vals.min()
                 
-                # Use a fraction of the range as initial scale
+                # Use a fraction of the range as an initial scale
                 length_scales.append(axis_range * config.len_scale_fraction)
             
+            # define the Matern Kernel with the above computed len scale and the 
+            # config defined matern nu
             kernel = 1 * WhiteKernel() + 1.0 * Matern(length_scale=length_scales, nu=config.matern_nu)
+            # using UCB, so grab user defined kappa from the config
             kappa = config.ucb_kappa
             
             # Normalise y for numerical stability
@@ -105,22 +120,39 @@ class Agent:
             else:
                 y_normed = (y - np.mean(y)) / std
             
+            # define the Gaussian Process
             gpr = GaussianProcessRegressor(kernel=kernel, random_state=0, normalize_y=False)
             
             print(f'X: {len(X)}')
             
             print(f'y_normed: {y_normed.shape}')
             
+            # fit x and y to the GPR
             gpr.fit(X, y_normed)
             
-            # Predict mean and std over full experimental space
+            # use the current understanding of the space (that which has been sampled in X)
             PredResponse, StdResponse = gpr.predict(exp_space, return_std=True)
             
+            acq_vals = PredResponse + StdResponse * kappa
+            
             # Use UCB acquisition function to choose next exploration point
-            next_point_idx = np.argmax(PredResponse + StdResponse * kappa)
+            # this is the max point in the 
+            next_point_idx = np.argmax(acq_vals)
             
             task_id = task_space["tasks"][next_point_idx]["task_id"]
             
             self.logger.info(f"[MAIN] 🤖 Agent chose task: {task_id}")
+            
+            block_id = len(X)  # or whatever block counter you use
+
+            save_agent_decision(
+                block_id=block_id,
+                length_scales=length_scales,
+                y_normed=y_normed,
+                PredResponse=PredResponse,
+                StdResponse=StdResponse,
+                acq_vals=acq_vals,
+                gpr=gpr
+            )
         
         return task_id

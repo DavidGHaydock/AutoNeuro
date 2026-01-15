@@ -24,6 +24,7 @@ OUTPUT_ROOT   = Path("generated_test")
 
 dimension_config = {
     "task_dimension": {
+        "name": "tap_to_checker",
         "type": "stimulus",
         "levels": ["fast_tap", "slow_tap", "rest", "low_opac_checker", "high_opac_checker"]
         }
@@ -53,7 +54,7 @@ DEFAULT_ISI = 1.0
 
 ISI_JITTER_RANGE = (-0.3, 0.3) # RANGE AROUND THE DEFAULT ISI
 
-TR = 1.25  # seconds per volume
+TR = 1  # seconds per volume
 
 # Drift regressors (polynomial baseline terms)
 ADD_DRIFT_TERMS = True     # set False to disable
@@ -114,7 +115,6 @@ def generate_two_back_sequence(stimuli, target_ratio):
 # Each task label now includes a function + instructions text
 TASK_FUNCTIONS = {
     
-
 }
 
 
@@ -263,7 +263,6 @@ def get_stimulus_duration(stim_file: Path, default_duration: float) -> float:
     return default_duration
 
 
-
 # ============================================================
 # MAIN TASK SPACE GENERATION
 # ============================================================
@@ -343,7 +342,6 @@ def generate_task_space():
             stimulus_label = folder_labels[0]
             task_instructions = STIMULUS_BLOCK_INSTRUCTIONS.get(stimulus_label, "")
 
-
         # Locate stimulus directory
         stim_dir = STIMULUS_ROOT.joinpath(*folder_labels)
         if not stim_dir.exists():
@@ -413,7 +411,6 @@ def generate_task_space():
             np.save(design_matrix_out_path, design_matrix)
             np.save(stim_onsets_out_path, np.array(onsets))
 
-
             # =========================
             # Metadata (reference source files rather than copies)
             # =========================
@@ -472,7 +469,6 @@ def generate_task_space():
         json.dump(task_space_summary, f, indent=2)
     
     print(f"✅ Task space generation complete. Total tasks: {len(task_index_entries)}")
-
 
 
 # ============================================================
