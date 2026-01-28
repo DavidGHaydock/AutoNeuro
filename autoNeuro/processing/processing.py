@@ -12,9 +12,10 @@ import numpy as np
 import ants
 from typing import Tuple
 from nilearn import plotting
+from scipy.spatial.transform import Rotation
 
+from utils.saving_utils import save_pickle
 from utils.error_handling import ErrorHandler
-from utils.saving_utils import save_registration_transform
 
 from core.config import config
 
@@ -78,7 +79,7 @@ class FMRIProcessor(Preprocessor):
             self._log_info("[PROC] Initialising fMRI preprocessing...")
             
             # Prepare debug/QA dir
-            self.debug_dir = experiment_folder if experiment_folder is not None else base_dir
+            self.debug_dir = base_dir
             
             # make the first volume an ants object for saving
             epi_first_vol = ants.from_numpy(brain, direction=config.direction, spacing=config.epi_spacing)
@@ -91,13 +92,6 @@ class FMRIProcessor(Preprocessor):
             
             stand_image_directory = os.path.join(base_dir, 'Data', 'standardImage')
             self.stand_img_name = self._folder_image_checker(stand_image_directory)
-            
-            #self._log_info("Skull stripping first EPI volume...")
-            #brain_mask_np = self._quick_skull_strip(brain)
-            #brain_mask_img = ants.from_numpy(brain_mask_np,
-            #                                 spacing=epi_first_vol.spacing,
-            #                                 direction=epi_first_vol.direction)
-            #ants.image_write(brain_mask_img, os.path.join(debug_dir, "brain_mask_native.nii.gz"))
             
             # Save a QA of the skull-stripped volume (mask applied)
             stripped_native = epi_first_vol #* brain_mask_img
@@ -125,8 +119,6 @@ class FMRIProcessor(Preprocessor):
                 direction=parcel_in_native.direction
             )
             
-            self._log_debug(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
-            self._log_debug(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
             # Log information about the combined mask
             self._log_debug(f"[PROC] Combined parcel_brain_native shape: {parcel_brain_native.shape}")
             self._log_debug(f"[PROC] Combined mask min/max values: {parcel_brain_native.min()}/{parcel_brain_native.max()}")
@@ -159,8 +151,9 @@ class FMRIProcessor(Preprocessor):
             
             native_to_standard_reg = self._register_and_align_image(stripped_native.numpy(), standard_img, init_flag=1)
             
-            save_registration_transform(volume_idx=0, transform=native_to_standard_reg, initial=True, base_folder=self.debug_dir)
-
+            save_pickle(native_to_standard_reg['fwdtransforms'],'native_to_standard_fwd', self.debug_dir)
+            
+            
             # detect the mask type
             self.mask_type = self._detect_mask_type(parcel_brain_native_img)
             
@@ -171,7 +164,7 @@ class FMRIProcessor(Preprocessor):
                 "mask_img_name": self.mask_img_name,
                 "mask_type":self.mask_type,
                 "stand_img_name": self.stand_img_name,
-                "native_to_standard_transform": native_to_standard_reg
+                "native_to_standard_transform": native_to_standard_reg,
             }
             
             masked_img_vol = self._apply_mask(initial_vol, preproc_state)
@@ -201,7 +194,9 @@ class FMRIProcessor(Preprocessor):
             # Register incoming volume to native space
             registration = self._register_and_align_image(raw_data, native_space_ref, init_flag=0)
             
-            save_registration_transform(volume_idx=self.vol_idx, transform=registration, base_folder=self.debug_dir)
+            # compute the motion parameters for this volume to the native volume
+            motion_params = self._compute_motion_params(registration)
+            
             self.vol_idx += 1
             
             # the volume in that will be registered to native space
@@ -214,13 +209,14 @@ class FMRIProcessor(Preprocessor):
                 transformlist=registration['invtransforms'],
                 interpolator='nearestNeighbor'
             )
+            
             vol_registered = vol_in_native.numpy()
             
             # Apply mask and return final volume
             masked_vol = self._apply_mask(vol_registered, preproc_state)
             self.logger.info(f"[PROC] fMRI preprocessing completed on volume with output shape {masked_vol.shape}" )
             
-            return masked_vol
+            return masked_vol, motion_params
         
         except Exception as e:
             self.error_handler.handle_error(e, "fMRI preprocessing")
@@ -258,33 +254,51 @@ class FMRIProcessor(Preprocessor):
                     type_of_transform='QuickRigid'
                 )
                 
+                
             return registration
         
         except Exception as e:
             self.error_handler.handle_error(e, "image registration")
             raise
-
-    # -------------------------------------------------------------------------
-    # SKULL STRIPPING
-    # -------------------------------------------------------------------------
-    def _quick_skull_strip(self, volume: np.ndarray) -> np.ndarray:
+    
+    def _compute_motion_params(self, transform, full_dof: bool = False):
         
-        self.logger.info("[PROC] Performing skull stripping...")
+        tx = ants.read_transform(transform["fwdtransforms"][0])
         
-        img = ants.from_numpy(volume)  # your 3D volume as ANTsImage
-        prob_mask = brain_extraction(img, modality="bold", verbose=True)
-        binary = ants.threshold_image(prob_mask, 0.5, 1.0)  # threshold to make mask
-        brain_mask = binary.numpy().astype(np.uint8)
+        # Full 12 DOF affine: extract full affine matrix and translation
+        A = tx.parameters[:9].reshape(3, 3)
+        t = tx.parameters[9:]
         
-        # Confirm binary
-        unique_vals = np.unique(brain_mask)
-        self.logger.info(f"[PROC] Skull-stripped mask unique values: {unique_vals}")
-        if set(unique_vals).issubset({0, 1}):
-            self.logger.info("[PROC] Mask confirmed binary.")
-        else:
-            self.logger.warning("[PROC] Mask contains unexpected values!")
+        # Extract rotations
+        rot = Rotation.from_matrix(A)
+        rx, ry, rz = rot.as_euler("xyz", degrees=False)
+        
+        if full_dof:
             
-        return brain_mask
+            # Extract scales/shears from the matrix
+            # Compute scale factors
+            sx = np.linalg.norm(A[:, 0])
+            sy = np.linalg.norm(A[:, 1])
+            sz = np.linalg.norm(A[:, 2])
+            
+            # Shear components
+            shxy = (A[0, 1]) / sy
+            shxz = (A[0, 2]) / sz
+            shyz = (A[1, 2]) / sz
+            
+            motion_params = np.asarray(
+                [t[0], t[1], t[2], rx, ry, rz, sx, sy, sz, shxy, shxz, shyz],
+                dtype=np.float64
+            )
+        
+        else:
+            # just grab the first 6
+            motion_params = np.asarray(
+                [t[0], t[1], t[2], rx, ry, rz],
+                dtype=np.float64
+                )
+            
+        return motion_params
     
     
     # -------------------------------------------------------------------------

@@ -32,7 +32,7 @@ if __name__ == '__main__':
      / ____ \ |__| |  | | | |__| | |\  | |____| |__| | | \ \| |__| |
     /_/    \_\____/   |_|  \____/|_| \_|______|\____/|_|  \_\\____/ 
     """)
-
+    
     print("Starting Automatic Neuroscientist Experiment...")
     print(f"Working directory: {os.getcwd()}")
     print(f"AutoNeuro directory: {autoNeuro_dir}")

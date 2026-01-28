@@ -153,6 +153,7 @@ class Main:
             in_vol_ids = []
             in_vol_block_ids = []
             in_vol_task_names = []
+            in_vol_motion_params = []
             task_design_matrices = {}
             task_blocks_visited_coords = []
             task_blocks_visited_metrics = []
@@ -186,6 +187,10 @@ class Main:
                     vol_idx = incoming_vol["volume_idx"]
                     acq_block_id = incoming_vol["block_id"]
                     acq_task_name = incoming_vol["task_name"]
+                    motion_params = incoming_vol.get("motion_params", None)
+                    
+                    if motion_params is None:
+                        motion_params = np.zeros(config.motion_reg_dof)
                     
                     self.logger.info(f"[MAIN] Received volume {vol_idx} from acquisition process")
                     self.logger.info(f"[MAIN] task_name: {acq_task_name}, block_id: {acq_block_id}.")
@@ -195,12 +200,14 @@ class Main:
                     in_vol_ids.append(vol_idx)
                     in_vol_block_ids.append(acq_block_id)
                     in_vol_task_names.append(acq_task_name)
+                    in_vol_motion_params.append(motion_params)
                     
-                    save_pickle(in_vol_data, 'm1_v1')
-                    save_pickle(in_vol_ids, 'vol_ids')
-                    save_pickle(in_vol_block_ids, 'block_ids')
-                    save_pickle(in_vol_task_names, 'task_names')
-
+                    save_pickle(in_vol_data, 'm1_v1', self.base_results_folder)
+                    save_pickle(in_vol_ids, 'vol_ids', self.base_results_folder)
+                    save_pickle(in_vol_block_ids, 'block_ids', self.base_results_folder)
+                    save_pickle(in_vol_task_names, 'task_names', self.base_results_folder)
+                    save_pickle(in_vol_motion_params, 'motion_parameters', self.base_results_folder)
+                    
                     # ----------------------
                     # Check which state we are in
                     # ----------------------
@@ -229,8 +236,8 @@ class Main:
                         
                         # when we're idle we need to initate a new task block
                         
-                        save_pickle(task_blocks_visited_coords, 'visited_coords')
-                        save_pickle(task_blocks_visited_metrics, 'visited_metrics')
+                        save_pickle(task_blocks_visited_coords, 'visited_coords', self.base_results_folder)
+                        save_pickle(task_blocks_visited_metrics, 'visited_metrics', self.base_results_folder)
                         
                         # first select the next task
                         
@@ -243,7 +250,8 @@ class Main:
                                 X=task_blocks_visited_coords, # coordinates visited
                                 y=task_blocks_visited_metrics, # brain metric for each coord visited
                                 task_space=self.task_space, # task space object
-                                burn_in_flag=True
+                                burn_in_flag=True,
+                                save_path=self.base_results_folder
                             )
                             
                             # iterate the number of burn-in task blocks carried out
@@ -259,7 +267,8 @@ class Main:
                                 X=task_blocks_visited_coords,
                                 y=task_blocks_visited_metrics,
                                 task_space=self.task_space,
-                                burn_in_flag=False # burn in false
+                                burn_in_flag=False, # agent choice
+                                save_path=self.base_results_folder
                             )
                             
                             self.logger.info(f'[MAIN] next coord = {self.next_task}')
@@ -377,15 +386,39 @@ class Main:
                             X_const = np.ones((len(in_vol_block_ids), 1))
                             
                             # set the motion regressor for the whole time series
-                            #X_motion = np.zeros((len(in_vol_block_ids), 1)) # TODO: swap this out for motion regressors from the affine from acq child proc
-    
-                            # stack the design matrix and the nuisance regressors
-                            X = np.column_stack([
-                                X_task,
-                                X_const,
-                                X_poly,
-                                #X_motion
-                            ])
+                            if config.use_motion_regression == True:
+                                
+                                # add one set of 0's to the start to account for the first volume offset
+                                motion_params_arr = np.vstack(in_vol_motion_params)
+                            
+                                # Add a row of zeros at the start to account for the first volume offset
+                                # (common in fMRI motion regression)
+                                first_row = np.zeros((1, motion_params_arr.shape[1]))
+                                in_vol_arr = np.vstack([first_row, motion_params_arr[:-1, :]])  # shift by one volume
+                                
+                                # with the dof, choose how many regressors you're going to include in the regression - 6,9,or 12.
+                                dof = config.motion_reg_dof
+                                if dof not in (6, 9, 12):
+                                    raise ValueError(f"motion_reg_dof must be 6, 9, or 12, got {dof}")
+
+                                # remove the ones you're not using and put them in X_motion
+                                X_motion = in_vol_arr[:, :dof]
+                            
+                                # stack the design matrix and the nuisance regressors
+                                X = np.column_stack([
+                                    X_task,
+                                    X_const,
+                                    X_poly,
+                                    X_motion
+                                ])
+                            else:
+                                # stack the design matrix and the nuisance regressors
+                                X = np.column_stack([
+                                    X_task,
+                                    X_const,
+                                    X_poly,
+                                    # don't use motion
+                                ])
                             
                             # we need to add in a placeholder for the None objects in in_vol_data
                             # that came from dummy
@@ -405,7 +438,7 @@ class Main:
                             in_vol_data_arr = np.hstack(in_vol_data).T
                             
                             # outputs a scalar value per task block that has been visited
-                            task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B)
+                            task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B, self.base_results_folder)
                             
                             task_blocks_visited_coords.append([metadata["dimension_values"][dim] for dim in dims])
                 

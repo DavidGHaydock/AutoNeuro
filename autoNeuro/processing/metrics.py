@@ -31,11 +31,10 @@ class MetricsCalculator:
         self.metric_history: List[float] = []
         self.threshold_history: List[float] = []
 
-    def compute_target_metric(self, data, design_matrix, n_blocks) -> float:
+    def compute_target_metric(self, data, design_matrix, n_blocks, save_path) -> float:
         """Compute the primary target metric specified by config.target_metric."""
         
         try:
-            
             
             metric_func_name = self.config.target_metric
             
@@ -43,14 +42,14 @@ class MetricsCalculator:
             
             if metric_func_name == 'two_regions_glm_diff':
                 
-                metric = self._two_regions_glm_diff(data, design_matrix, n_blocks)
+                metric = self._two_regions_glm_diff(data, design_matrix, n_blocks, save_path)
                 
             else:
                 
                 raise ValueError(f"Unknown target_metric: {metric_func_name}")
                 
             duration = time.time() - start_time  # ⏱️ END BENCHMARK
-
+            
             # Store metric in history
             self.metric_history.append(metric)
             
@@ -72,7 +71,7 @@ class MetricsCalculator:
 # ensure that the output of your metric function is always a single float value
 # -------------------------------------------------------------
 
-    def _two_regions_glm_diff(self, data: np.ndarray, design_matrix: np.ndarray, n_blocks: int) -> np.ndarray:
+    def _two_regions_glm_diff(self, data: np.ndarray, design_matrix: np.ndarray, n_blocks: int, save_path) -> np.ndarray:
         """
         Compute task-related difference between two regions using a GLM.
         Save intermediate steps for debugging per block.
@@ -84,24 +83,24 @@ class MetricsCalculator:
             # --- Fit GLM ---
             betas_a, *_ = np.linalg.lstsq(design_matrix, region_a, rcond=None)
             betas_b, *_ = np.linalg.lstsq(design_matrix, region_b, rcond=None)
-            save_glm_step("betas", n_blocks, {"betas_a": betas_a.tolist(), "betas_b": betas_b.tolist()})
+            save_glm_step("betas", n_blocks, {"betas_a": betas_a.tolist(), "betas_b": betas_b.tolist()}, save_path)
     
             # --- Residuals ---
             residuals_a = region_a - design_matrix @ betas_a
             residuals_b = region_b - design_matrix @ betas_b
-            save_glm_step("residuals", n_blocks, {"residuals_a": residuals_a.tolist(), "residuals_b": residuals_b.tolist()})
+            save_glm_step("residuals", n_blocks, {"residuals_a": residuals_a.tolist(), "residuals_b": residuals_b.tolist()}, save_path)
     
             # --- Sigma squared ---
             df_a = len(region_a) - design_matrix.shape[1]
             df_b = len(region_b) - design_matrix.shape[1]
             sigma2_a = np.sum(residuals_a**2) / df_a
             sigma2_b = np.sum(residuals_b**2) / df_b
-            save_glm_step("sigma2", n_blocks, {"sigma2_a": float(sigma2_a), "sigma2_b": float(sigma2_b)})
+            save_glm_step("sigma2", n_blocks, {"sigma2_a": float(sigma2_a), "sigma2_b": float(sigma2_b)}, save_path)
     
             # --- Covariance matrices ---
             cov_a = sigma2_a * np.linalg.inv(design_matrix.T @ design_matrix)
             cov_b = sigma2_b * np.linalg.inv(design_matrix.T @ design_matrix)
-            save_glm_step("cov", n_blocks, {"cov_a": cov_a.tolist(), "cov_b": cov_b.tolist()})
+            save_glm_step("cov", n_blocks, {"cov_a": cov_a.tolist(), "cov_b": cov_b.tolist()}, save_path)
     
             # --- Compute t and z values ---
             metrics = np.zeros(n_blocks)
@@ -118,8 +117,8 @@ class MetricsCalculator:
                 t_values.append([float(t_a), float(t_b)])
                 z_values.append([float(z_a), float(z_b)])
     
-            save_glm_step("t_values", n_blocks, t_values)
-            save_glm_step("z_values", n_blocks, z_values)
+            save_glm_step("t_values", n_blocks, t_values, save_path)
+            save_glm_step("z_values", n_blocks, z_values, save_path)
     
             return metrics
     

@@ -111,6 +111,7 @@ class DataAcquisition:
                         vol_idx_to_send = -1
                         task_name = "dummy"
                         processed = None # dummy volumes - send no data
+                        motion_params = np.zeros(config.motion_reg_dof, dtype=np.float64)
                         
                     # if we're not in dummy phase
                     else:
@@ -127,6 +128,7 @@ class DataAcquisition:
                                 experiment_folder=debug_folder
                             )
                             
+                            motion_params = np.zeros(config.motion_reg_dof, dtype=np.float64)
                             
                             t1 = time.time()
                             self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {self.volume_idx} took {t1 - t0:.3f}s")
@@ -138,7 +140,7 @@ class DataAcquisition:
                             
                             t0 = time.time()
                             # preprocess the volume that came in, registering it to the native space in the process
-                            processed = preprocessor.preprocess(raw_volume, preproc_state)
+                            processed, motion_params = preprocessor.preprocess(raw_volume, preproc_state)
                             t1 = time.time()
                             
                             self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {self.volume_idx} took {t1 - t0:.3f}s")
@@ -151,7 +153,8 @@ class DataAcquisition:
                         "data": processed, # send the volume
                         "volume_idx": vol_idx_to_send, # current volume number. Dummy vols are always volume idx -1, so volume 0 should be the native space vol
                         "block_id": current_block_id, # current task block number
-                        "task_name": task_name #  current task, can be "dummy", or "None" during intermediates between blocks
+                        "task_name": task_name, #  current task, can be "dummy", or "None" during intermediates between blocks
+                        "motion_params": motion_params,
                     })
                         
                 except Exception as e:

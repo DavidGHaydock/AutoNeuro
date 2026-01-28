@@ -12,7 +12,7 @@ import json
 class Config:
     # Core experiment parameters
     modality: str = "fmri"
-    offline_mode: bool = False
+    offline_mode: bool = True
     base_dir: str = "."
     
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
@@ -32,7 +32,7 @@ class Config:
     # Display & stimulus
     screen_number: int = 1
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
-
+    
     # fMRI-specific
     tr_in_seconds: Optional[float] = 1
     n_dummy_seconds: Optional[int] = 8
@@ -50,11 +50,16 @@ class Config:
     # Preprocessing & metrics
     target_metric: str = "two_regions_glm_diff"
     poly_order: int = 2
+    use_motion_regression: bool = True
+    motion_reg_dof: int = 6 # 6 or 12 - number of motion parameters to use for regression - 6 for rigid, 12 for full. 6 needed if doing rigid transform to first volume, 12 for if doing registration to different space
     
     agent_threshold: float = 0.1  # only used if using random selector
-    len_scale_fraction=0.5
-    ucb_kappa=2.0
-    matern_nu=2.0
+    len_scale_init = 1
+    len_scale_bounds = (0.1, 1)
+    initial_kappa_ucb = 50.0
+    kappa_adaptation_heuristic = 'inv_log_decay'
+    matern_nu = 2.0
+    white_noise_weight: float = 0.1 
     
     # These are populated dynamically in __post_init__
     n_burn_in_tasks: int = field(init=False)

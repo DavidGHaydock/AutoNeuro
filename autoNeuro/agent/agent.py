@@ -58,7 +58,7 @@ class Agent:
     # Task selection
     # -------------------------------------------------------------
     
-    def choose_next_task(self, X, y, task_space, burn_in_flag):
+    def choose_next_task(self, X, y, task_space, burn_in_flag, save_path):
         # Example:
         # X: shape (n_samples, 3), task coordinates for each sampled block
         # y: shape (n_samples,), metric values per block
@@ -92,27 +92,20 @@ class Agent:
         
         elif not burn_in_flag:
         
-            # adaptive length scale
-            n_dims = exp_space.shape[1]
-            length_scales = []
-            
-            # for each axis in the task space
-            for i in range(n_dims):
-                
-                # get the axis values on the given dimension
-                axis_vals = exp_space[:, i]
-                # and the limits of that axis
-                axis_range = axis_vals.max() - axis_vals.min()
-                
-                # Use a fraction of the range as an initial scale
-                length_scales.append(axis_range * config.len_scale_fraction)
-            
-            # define the Matern Kernel with the above computed len scale and the 
+
+            # define the Matern Kernel with the len scale bounds and the 
             # config defined matern nu
-            kernel = 1 * WhiteKernel() + 1.0 * Matern(length_scale=length_scales, nu=config.matern_nu)
+            kernel =  (WhiteKernel(noise_level=config.white_noise_weight)) + \
+                (1.0 * Matern(length_scale=config.len_scale_init, length_scale_bounds=config.len_scale_bounds, nu=config.matern_nu))
             # using UCB, so grab user defined kappa from the config
-            kappa = config.ucb_kappa
             
+            # log decay of kappa over time
+            if config.kappa_adaptation_heuristic == "inv_log_decay":
+                kappa = config.initial_kappa_ucb / np.log(len(X) + 1)
+            else:
+                kappa = config.initial_kappa_ucb
+                self.logger.info('[MAIN]: Kappa heuristic not recognised, using initial_kappa_ucb as static kappa.')
+                
             # Normalise y for numerical stability
             std = np.std(y)
             if std == 0: # guard for div by 0
@@ -144,15 +137,20 @@ class Agent:
             self.logger.info(f"[MAIN] 🤖 Agent chose task: {task_id}")
             
             block_id = len(X)  # or whatever block counter you use
+            
+            trained_kernel = gpr.kernel_
+            length_scale_used = trained_kernel.k2.length_scale
 
             save_agent_decision(
                 block_id=block_id,
-                length_scales=length_scales,
+                length_scale=length_scale_used,
+                kappa=kappa,
                 y_normed=y_normed,
                 PredResponse=PredResponse,
                 StdResponse=StdResponse,
                 acq_vals=acq_vals,
-                gpr=gpr
+                gpr=gpr,
+                save_path=save_path
             )
         
         return task_id
