@@ -25,12 +25,13 @@ class Config:
     task_space_directory: str = "tasks/generated_test"
     task_space_file: str = "tasks/generated_test/task_space_summary.json"
     initial_samples_path: Optional[str] = "tasks/example_initial_sampling.json"
+    freesurfer_path: str = "/Applications/freesurfer"
 
     # Timing & tolerances
     timing_tolerance: float = 0.1
 
     # Display & stimulus
-    screen_number: int = 1
+    screen_number: int = 0
     keypress_code: int = 54 # keyboard number 6 → right index finger button box
     
     # fMRI-specific
@@ -38,7 +39,8 @@ class Config:
     n_dummy_seconds: Optional[int] = 8
     image_dimensions: tuple = (106, 106, 48)
     epi_spacing = [2, 2, 2]
-    direction = [[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]]
+    direction = [[-1.,0.,0.],[0.,-1.,0.],[0.,0.,1.]]
+    #[[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]] #USE THIS WITH THE SCANNER
     slice_reindex = [31,11,39,19,47,27,7,35,15,43,23,3,30,10,38,18,46,26,6,34,14,42,22,2,29,9,37,17,45,25,5,33,13,41,21,1,28,8,36,16,44,24,4,32,12,40,20,0]
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
@@ -52,6 +54,9 @@ class Config:
     poly_order: int = 2
     use_motion_regression: bool = True
     motion_reg_dof: int = 6 # 6 or 12 - number of motion parameters to use for regression - 6 for rigid, 12 for full. 6 needed if doing rigid transform to first volume, 12 for if doing registration to different space
+    apply_segmentation: bool = True
+    n_threads_seg: int = 50
+    
     
     agent_threshold: float = 0.1  # only used if using random selector
     len_scale_init = 1

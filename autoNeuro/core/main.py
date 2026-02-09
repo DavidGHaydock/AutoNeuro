@@ -13,6 +13,7 @@ from multiprocessing import Pipe, Process
 import pyglet
 import json
 from pathlib import Path
+from numpy.linalg import lstsq
 
 from core.config import config
 from core.task_loader import TaskLoader
@@ -154,6 +155,8 @@ class Main:
             in_vol_block_ids = []
             in_vol_task_names = []
             in_vol_motion_params = []
+            in_vol_wm_vals = []
+            in_vol_csf_vals = []
             task_design_matrices = {}
             task_blocks_visited_coords = []
             task_blocks_visited_metrics = []
@@ -188,6 +191,8 @@ class Main:
                     acq_block_id = incoming_vol["block_id"]
                     acq_task_name = incoming_vol["task_name"]
                     motion_params = incoming_vol.get("motion_params", None)
+                    wm_val = incoming_vol.get("wm_val", None)
+                    csf_val = incoming_vol.get("csf_val", None)
                     
                     if motion_params is None:
                         motion_params = np.zeros(config.motion_reg_dof)
@@ -201,6 +206,8 @@ class Main:
                     in_vol_block_ids.append(acq_block_id)
                     in_vol_task_names.append(acq_task_name)
                     in_vol_motion_params.append(motion_params)
+                    in_vol_wm_vals.append(wm_val)
+                    in_vol_csf_vals.append(csf_val)
                     
                     save_pickle(in_vol_data, 'm1_v1', self.base_results_folder)
                     save_pickle(in_vol_ids, 'vol_ids', self.base_results_folder)
@@ -386,7 +393,7 @@ class Main:
                             X_const = np.ones((len(in_vol_block_ids), 1))
                             
                             # set the motion regressor for the whole time series
-                            if config.use_motion_regression == True:
+                            if config.use_motion_regression:
                                 
                                 # add one set of 0's to the start to account for the first volume offset
                                 motion_params_arr = np.vstack(in_vol_motion_params)
@@ -419,6 +426,37 @@ class Main:
                                     X_poly,
                                     # don't use motion
                                 ])
+                            
+                            # if you're applying segmentation, 
+                            # add the wm and csf values to the regression
+                            if config.apply_segmentation:
+
+                                wm = np.array(in_vol_wm_vals).reshape(-1, 1)
+                                csf = np.array(in_vol_csf_vals).reshape(-1, 1)
+                            
+                                # Build the space we want WM/CSF orthogonal to
+                                nuisance_base = [X_const, X_poly]
+                            
+                                if config.use_motion_regression:
+                                    nuisance_base.append(X_motion)
+                            
+                                N = np.column_stack(nuisance_base)
+                            
+                                def orth_to(A, B):
+                                    beta, *_ = lstsq(B, A, rcond=None)
+                                    resid = A - B @ beta
+                                    return resid - resid.mean()   # explicit demean AFTER projection
+                            
+                                wm_clean  = orth_to(wm, N)
+                                csf_clean = orth_to(csf, N)
+                            
+                                print("DESIGN MATRIX SHAPE")
+                                print(X.shape)
+                                X = np.concatenate((X, wm_clean, csf_clean), axis=1)
+                                print(X.shape)
+                                
+                            else:
+                                continue
                             
                             # we need to add in a placeholder for the None objects in in_vol_data
                             # that came from dummy

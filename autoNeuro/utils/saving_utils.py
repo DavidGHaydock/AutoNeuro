@@ -68,24 +68,90 @@ def save_glm_step(step_name: str, block_id: int, data, folder):
         json.dump(safe_data, f)
 
 
-def save_agent_decision(block_id: int, length_scales, y_normed, PredResponse, StdResponse, acq_vals, gpr, folder):
-    # Create debug folder
+def save_agent_decision(
+    block_id,
+
+    # Kernel parameters
+    theta,
+    theta_names,
+    theta_bounds,
+    length_scales,
+    noise_level,
+    nu,
+    log_mll,
+    # Acquisition
+    acq_name,
+    kappa,
+    # Decision
+    chosen_point,
+    chosen_task_id,
+    # Predictions
+    y_normed,
+    PredResponse,
+    StdResponse,
+    acq_vals,
+    # Objects
+    gpr,
+    folder
+):
+
     debug_folder = Path(folder) / "agent_decision_debug"
     debug_folder.mkdir(parents=True, exist_ok=True)
-    
-    # Save arrays & info as JSON
+
     info = {
-        "length_scales": length_scales,
-        "y_normed": y_normed.tolist(),
-        "PredResponse": PredResponse.tolist(),
-        "StdResponse": StdResponse.tolist(),
-        "acq_vals": acq_vals.tolist()
+        # =========================================================
+        # 1. Kernel & Hyper-parameters
+        # =========================================================
+        "kernel": {
+            "theta": np.asarray(theta).tolist(),
+            "theta_names": list(theta_names),
+            "theta_bounds": np.asarray(theta_bounds).tolist(),
+
+            "interpreted": {
+                "length_scales": np.asarray(length_scales).tolist(),
+                "noise_level": float(noise_level),
+                "nu": float(nu)
+            }
+        },
+
+        # =========================================================
+        # 2. Model fit quality
+        # =========================================================
+        "log_marginal_likelihood": float(log_mll),
+
+        # =========================================================
+        # 3. Acquisition function
+        # =========================================================
+        "acquisition": {
+            "name": acq_name,
+            "kappa": float(kappa),
+            "values": np.asarray(acq_vals).tolist()
+        },
+
+        # =========================================================
+        # 4. Predictions over discrete task space
+        # =========================================================
+        "predictions": {
+            "mu": np.asarray(PredResponse).tolist(),
+            "sigma": np.asarray(StdResponse).tolist(),
+            "y_normed": np.asarray(y_normed).tolist()
+        },
+
+        # =========================================================
+        # 5. Decision
+        # =========================================================
+        "optimum": {
+            "continuous_point": np.asarray(chosen_point).tolist(),
+            "discrete_task_id": chosen_task_id
+        }
     }
+
+    # ----- Save JSON -----
     json_path = debug_folder / f"agent_decision_block{block_id}.json"
     with open(json_path, "w") as f:
         json.dump(info, f, indent=2)
-        
-    # Save trained GP as pickle
+
+    # ----- Save full GP object -----
     gpr_path = debug_folder / f"agent_decision_block{block_id}_gpr.pkl"
     with open(gpr_path, "wb") as f:
         pickle.dump(gpr, f)

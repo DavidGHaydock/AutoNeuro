@@ -141,16 +141,41 @@ class Agent:
             trained_kernel = gpr.kernel_
             length_scale_used = trained_kernel.k2.length_scale
 
+            trained_kernel = gpr.kernel_
+
             save_agent_decision(
                 block_id=block_id,
-                length_scale=length_scale_used,
+            
+                # --- Kernel / GP parameters ---
+                theta=trained_kernel.theta,
+                theta_names=trained_kernel.hyperparameter_names,
+                theta_bounds=trained_kernel.bounds,
+            
+                length_scales=trained_kernel.k2.length_scale,
+                noise_level=trained_kernel.k1.noise_level,
+                nu=config.matern_nu,
+            
+                log_mll=gpr.log_marginal_likelihood_value_,
+            
+                # --- Acquisition info ---
+                acq_name="UCB",
                 kappa=kappa,
+            
+                # --- Decision ---
+                chosen_point=exp_space[next_point_idx],
+                chosen_task_id=task_id,
+            
+                # --- Predictions ---
                 y_normed=y_normed,
                 PredResponse=PredResponse,
                 StdResponse=StdResponse,
                 acq_vals=acq_vals,
+            
+                # --- Objects ---
                 gpr=gpr,
-                save_path=save_path
+            
+                folder=save_path
             )
+
         
         return task_id

@@ -121,12 +121,22 @@ class DataAcquisition:
                         # apply initialisation to the first volume - this is where native space is created
                         if not is_initialised:
                             t0 = time.time()
-                            # do preprocessing to initialise native space
-                            processed, preproc_state = preprocessor.initialise(
-                                raw_volume,
-                                base_dir=self.config.base_dir,
-                                experiment_folder=debug_folder
-                            )
+                            
+                            if not config.apply_segmentation:
+                            
+                                # do preprocessing to initialise native space
+                                processed, preproc_state = preprocessor.initialise(
+                                    raw_volume,
+                                    base_dir=self.config.base_dir,
+                                    experiment_folder=debug_folder
+                                )
+                            
+                            else:
+                                processed, preproc_state, wm_val, csf_val = preprocessor.initialise(
+                                    raw_volume,
+                                    base_dir=self.config.base_dir,
+                                    experiment_folder=debug_folder
+                                )
                             
                             motion_params = np.zeros(config.motion_reg_dof, dtype=np.float64)
                             
@@ -140,22 +150,42 @@ class DataAcquisition:
                             
                             t0 = time.time()
                             # preprocess the volume that came in, registering it to the native space in the process
-                            processed, motion_params = preprocessor.preprocess(raw_volume, preproc_state)
+                            processed, motion_params, wm_val, csf_val = preprocessor.preprocess(raw_volume, preproc_state)
                             t1 = time.time()
                             
                             self.logger.info(f"[DAQ] ⏱️ Preprocessing volume {self.volume_idx} took {t1 - t0:.3f}s")
                         
                         self.logger.info("[DAQ] Sending processed volume to MAIN process...")
+                    
+                    if not config.apply_segmentation:
+                        # send to the main process
+                        data_conn.send({
+                            "type": "volume",
+                            "data": processed, # send the volume
+                            "volume_idx": vol_idx_to_send, # current volume number. Dummy vols are always volume idx -1, so volume 0 should be the native space vol
+                            "block_id": current_block_id, # current task block number
+                            "task_name": task_name, #  current task, can be "dummy", or "None" during intermediates between blocks
+                            "motion_params": motion_params,
+                        })
+                    else:
                         
-                    # send to the main process
-                    data_conn.send({
-                        "type": "volume",
-                        "data": processed, # send the volume
-                        "volume_idx": vol_idx_to_send, # current volume number. Dummy vols are always volume idx -1, so volume 0 should be the native space vol
-                        "block_id": current_block_id, # current task block number
-                        "task_name": task_name, #  current task, can be "dummy", or "None" during intermediates between blocks
-                        "motion_params": motion_params,
-                    })
+                        # make sure wm_val/csf_val exist
+                        if current_block_id == -1 or is_initialised:
+                            # dummy volume or first preprocessed volume
+                            wm_val = 0.0 if 'wm_val' not in locals() else wm_val
+                            csf_val = 0.0 if 'csf_val' not in locals() else csf_val
+                        
+                        data_conn.send({
+                            "type": "volume",
+                            "data": processed, # send the volume
+                            "volume_idx": vol_idx_to_send, # current volume number. Dummy vols are always volume idx -1, so volume 0 should be the native space vol
+                            "block_id": current_block_id, # current task block number
+                            "task_name": task_name, #  current task, can be "dummy", or "None" during intermediates between blocks
+                            "motion_params": motion_params,
+                            "wm_val": wm_val,
+                            "csf_val": csf_val
+                        })
+                        
                         
                 except Exception as e:
                     self.error_handler.handle_error(e, "data stream + block control")
