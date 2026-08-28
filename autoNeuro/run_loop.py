@@ -2,6 +2,7 @@
 proving the P1/P2 integrations end-to-end (no scanner, no external data)."""
 import os
 import sys
+import time
 import numpy as np
 
 from autoNeuro.core.config import Config
@@ -55,15 +56,28 @@ def main():
     print("metric computed:", np.round(mval, 3))
 
     history = []
+    # Optional telemetry (dashboard plan M2): env-gated, non-blocking emission only.
+    telemetry = None
+    if os.environ.get("AUTONEURO_TELEMETRY"):
+        from autoNeuro.utils.telemetry import TelemetryEmitter
+        telemetry = TelemetryEmitter(os.path.join(OUT, "telemetry.jsonl"))
     for t in range(12):
+        t_start = time.perf_counter()
         task_id = search_module.select_next_task(X, y, ts, burn_in=t < 1, save_path=OUT)
         nxt = ts.to_coord(task_id)
         X.append(float(nxt[0]))
         y.append(surface(nxt[0]) + rng.normal(0, 1.2))
         history.append(float(nxt[0]))
+        if telemetry is not None:
+            telemetry.emit("block", {
+                "block_idx": t + 1, "task": float(nxt[0]),
+                "selection_ms": (time.perf_counter() - t_start) * 1000.0,
+            })
         if search_module.should_stop(X, y, ts):
             print("stopping rule triggered at block", t + 1)
             break
+    if telemetry is not None:
+        telemetry.close()
     print("chosen trajectory (last 6):", np.round(history[-6:], 2))
     print("decisions saved to", OUT)
     return history
