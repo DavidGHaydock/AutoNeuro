@@ -5,11 +5,14 @@ from .policies import EIPolicy, ThompsonPolicy, BALDPolicy
 from .optuna import OptunaTPEStrategy, OptunaNSGA2Strategy
 from .botorch import SingleTaskGPBackend, FixedNoiseGPBackend, MultiTaskGPBackend
 from .cnp import CNPBackend
+from .bandit import LUCBStrategy, SuccessiveEliminationStrategy
 
 STRATEGY_REGISTRY = {
     "gp_ucb": GPUCBStrategy,
     "optuna_tpe": OptunaTPEStrategy,
     "optuna_nsga2": OptunaNSGA2Strategy,
+    "lucb": LUCBStrategy,
+    "successive_elimination": SuccessiveEliminationStrategy,
 }
 
 
@@ -28,4 +31,5 @@ def get_strategy(name, **kwargs):
 __all__ = ["SearchStrategy", "Posterior", "GPUCBStrategy", "SklearnGPBackend", "EIPolicy",
            "ThompsonPolicy", "BALDPolicy", "OptunaTPEStrategy", "OptunaNSGA2Strategy",
            "SingleTaskGPBackend", "FixedNoiseGPBackend", "MultiTaskGPBackend", "CNPBackend",
+           "LUCBStrategy", "SuccessiveEliminationStrategy",
            "get_strategy", "STRATEGY_REGISTRY"]

@@ -4,7 +4,7 @@ import time
 import numpy as np
 
 from .strategies import get_strategy
-from .stopping import get_stopping_rule
+from .stopping import get_stopping_rule, StableArgmaxRule, PosteriorVarianceRule, PosteriorArgmaxRule
 from ..core.config import config
 from ..utils.saving import save_decision_record
 
@@ -48,10 +48,17 @@ class SearchModule:
         if post[0] is not None:
             self._argmax_history.append(task_space.points[int(np.argmax(post[0]))])
             self._posterior_var_history.append(post[1])
-            if isinstance(self.stopping_rule, StableArgmaxRule) and hasattr(self, "_argmax_history"):
+            if isinstance(self.stopping_rule, StableArgmaxRule):
                 return self.stopping_rule.should_stop(self._argmax_history)
             if isinstance(self.stopping_rule, PosteriorVarianceRule):
                 return self.stopping_rule.should_stop(self._posterior_var_history)
+            if isinstance(self.stopping_rule, PosteriorArgmaxRule):
+                from .strategies.base import Posterior
+                var = np.asarray(post[1], float) ** 2 if post[1] is not None else None
+                if var is not None:
+                    return self.stopping_rule.should_stop(
+                        Posterior(mean=np.asarray(post[0], float), variance=var),
+                        n_decisions=len(y))
         return False
 
     def _make_record(self, X, y, task_space, point, task_id, acq, rng):

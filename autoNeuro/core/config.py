@@ -29,7 +29,7 @@ class Config:
     white_noise_weight: float = 0.1
 
     # --- new: search strategy ---
-    search_strategy: str = "gp_ucb"   # gp_ucb | random | balanced | optuna_tpe | optuna_nsga2
+    search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | lucb | successive_elimination | safe | random | balanced | optuna_tpe | optuna_nsga2
     strategy_kwargs: Dict[str, Any] = field(default_factory=lambda: {
         "kappa_schedule": "log",      # log | static | linear
         "kappa0": 50.0,
