@@ -22,9 +22,14 @@ removed, or swapped without touching the rest of the pipeline.
 | **Metric module** — one value per block | `Metric.compute(data, design_matrix, meta) -> (value, uncertainty, aux)` | `target_metric` + `metric_kwargs` | `autoNeuro/processing/metrics/` |
 | **Task space** — the coordinate system of tasks | `TaskSpace.points`, `task_ids`, `coord_of/to_coord`, `kernel` | `task_space_type` + `task_space_kwargs` | `autoNeuro/core/task_space.py` |
 | **Volume source** — where volumes come from | `VolumeSource` yields `(volume, meta)` per TR | `volume_source` + `volume_source_kwargs` | `autoNeuro/processing/volume_sources/` |
-
 Supporting seams: **task-source adapters** (`task_source`: generated / BIDS events / task batteries /
 Cognitive Atlas) and **decision records** (`autoNeuro/utils/saving.py`, schema stable across backends).
+
+The acquisition seam is deliberately site-agnostic: `volume_source` selects from a keyed registry
+(`offline` nibabel replay, `directory_watcher` drop folders, `bids_replay`, `nitorch` lazy replay,
+`gadgetron` online ISMRMRD streaming). Gadgetron is an option, not an assumption — sites without it
+run the file-based sources; sites with it must pass the established verification process
+(`docs/gadgetron-integration.md`, `scripts/verify_gadgetron.py`).
 
 ## What the search module does per block
 

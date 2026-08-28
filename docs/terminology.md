@@ -13,7 +13,7 @@ Terms marked *were* are retired; do not reintroduce them.
 | **task space** | The bounded coordinate system of tasks. `discrete` / `continuous` / `embedded`. | *experiment space*, *experimental space* | Code: `autoNeuro/core/task_space.py`. |
 | **task** | A point in the task space; the thing presented to the participant. | *condition*, *task condition* | One block samples one task. |
 | **metric module** | Computes the per-block brain metric (GLM contrast, decoding, RSA, behavioural…). | *brain metric* | Config key: `target_metric`. Code: `autoNeuro/processing/metrics/`. |
-| **volume source** | The acquisition seam: offline NIfTI replay (`offline`), nitorch lazy replay (`nitorch`), directory watcher, BIDS replay. | — | Config key: `volume_source`. Code: `autoNeuro/processing/volume_sources/`. |
+| **volume source** | The acquisition seam: offline NIfTI replay (`offline`), nitorch lazy replay (`nitorch`), directory watcher, BIDS replay, Gadgetron ISMRMRD streaming (`gadgetron`). | — | Config key: `volume_source`. Code: `autoNeuro/processing/volume_sources/`. |
 | **acquisition** | The loop stage where volumes arrive from the scanner. | — | Do **not** use for BO scoring; that is the **selection policy**. |
 | **block** | The sampling unit: one block → one metric observation. | — | — |
 | **burn-in** | Initial phase of experimenter-chosen tasks before the search module takes over. | — | Config: `initial_samples_path`. |

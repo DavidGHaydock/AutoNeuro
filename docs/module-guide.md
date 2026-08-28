@@ -63,9 +63,13 @@ and wrap it in a strategy, or swap it into an existing strategy's constructor.
 
 1. Implement the `VolumeSource` protocol in `autoNeuro/processing/volume_sources/`
    (yield `(volume, meta)` per TR; `offline` / `directory_watcher` / `bids_replay` /
-   `nitorch` exist).
+   `nitorch` / `gadgetron` exist).
 2. Register in `VOLUME_SOURCE_REGISTRY` in `processing/volume_sources/__init__.py`.
 3. Select: `Config(volume_source="my_source", volume_source_kwargs={...})`.
+
+The `gadgetron` source (online ISMRMRD streaming) has its own integration and
+verification process: see `docs/gadgetron-integration.md` and
+`scripts/verify_gadgetron.py`.
 
 ## Removing a module
 

@@ -3,6 +3,32 @@
 One entry per git branch merged into `main`. Format:
 `branch — date — what changed — verification`.
 
+## feat/gadgetron-source — 2026-08-28 — online Gadgetron (ISMRMRD) volume source + verification process
+- New `autoNeuro/processing/volume_sources/gadgetron_source.py`
+  (`GadgetronVolumeSource`, registry `gadgetron`): Gadgetron-4 external-module
+  topology — the server connects out to the bound port; XML config + ISMRMRD
+  header handshake via the gadgetron Python client; header-ordered slice
+  assembly (per-slice streams, `n_slices` config), whole-volume image messages,
+  image-array (batch) messages, actionable error on raw k-space acquisitions,
+  complex→magnitude conversion, per-volume (volume, meta) with TR / series /
+  timestamp / matrix metadata; synchronous `start()` binding (port control,
+  clear bind errors). The acquisition seam stays site-agnostic: Gadgetron is
+  one registry option among offline / directory_watcher / bids_replay /
+  nitorch.
+- Verification process (the established way to confirm the integration before
+  and at every scanner site): `tests/test_gadgetron_source.py` — 5
+  protocol-level tests against a mock server speaking the REAL Gadgetron
+  framing (handshake, out-of-order slice assembly, 3-D messages, image arrays,
+  raw-k-space error, registry); `scripts/verify_gadgetron.py` — Layer A
+  protocol self-test + Layer B deployment check (client version, server
+  reachability, listen-verify cycle) + on-site checklist;
+  `docs/gadgetron-integration.md` — topology, config, troubleshooting.
+- Docs: architecture.md (site-agnostic acquisition seam), module-guide.md,
+  terminology.md, config.py comment.
+- Verification: `pytest tests/ -q` → 87 passed, 2 skipped (gadgetron client
+  installed in the dev env; skips remain the documented botorch/nitorch
+  optional-dependency skips).
+
 ## feat/review-r02-fixes — 2026-08-28 — R02 remediation (10 review findings)
 - `processing/qc.py`: `dvars(..., normalize=True)` computes Power-style
   intensity-normalized DVARS (each volume scaled by its own mean;

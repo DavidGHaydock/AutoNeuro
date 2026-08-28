@@ -50,7 +50,7 @@ class Config:
     stopping_kwargs: Dict[str, Any] = field(default_factory=lambda: {"k": 3})
 
     # --- new: volume source  ---
-    volume_source: str = "offline"      # offline | directory_watcher | bids_replay | nitorch
+    volume_source: str = "offline"      # offline | directory_watcher | bids_replay | nitorch | gadgetron
     volume_source_kwargs: Dict[str, Any] = field(default_factory=dict)
 
     # --- new: task-source adapter  ---

@@ -8,7 +8,8 @@ from autoNeuro.processing.volume_sources import (
 
 
 def test_volume_source_registry():
-    assert set(VOLUME_SOURCE_REGISTRY) == {"offline", "directory_watcher", "bids_replay", "nitorch"}
+    assert set(VOLUME_SOURCE_REGISTRY) == {"offline", "directory_watcher", "bids_replay",
+                                            "nitorch", "gadgetron"}
     src = get_volume_source("offline", array4d=np.ones((4, 4, 4, 2)))
     assert isinstance(src, OfflineVolumeSource)
     with pytest.raises(ValueError):
