@@ -101,12 +101,25 @@ class GadgetronVolumeSource:
             self._cond.notify_all()
 
     def _bind(self):
-        """Bind, listen; the accept happens in the listener thread."""
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self._sock.bind(("0.0.0.0", self.port))
-        self._sock.listen(1)
-        self.port = int(self._sock.getsockname()[1])  # expose the actual (possibly ephemeral) port
+        """Bind, listen; the accept happens in the listener thread.
+
+        Binds dual-stack (IPv6 with V6ONLY=0) so that peers resolving
+        "localhost" to ::1 — as Gadgetron's connector does — can connect;
+        falls back to IPv4 where IPv6 is unavailable.
+        """
+        try:
+            sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("::", self.port))
+            sock.listen(1)
+        except OSError:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("0.0.0.0", self.port))
+            sock.listen(1)
+        self._sock = sock
+        self.port = int(sock.getsockname()[1])  # expose the actual (possibly ephemeral) port
 
     def _accept(self):
         """Accept one Gadgetron connection; return a client Connection."""
@@ -131,6 +144,10 @@ class GadgetronVolumeSource:
         except Exception as e:
             self._post(("error", f"Gadgetron stream failed: {e!r}\n{traceback.format_exc()}"))
         finally:
+            try:
+                conn.socket.close()  # sends the protocol close message before closing
+            except Exception:
+                pass
             self._flush_pending()
             self._post(("done",))
 
