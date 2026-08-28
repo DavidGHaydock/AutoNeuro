@@ -60,3 +60,14 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_heteroscedastic.py` (alpha forwarding, posterior reflects
   observation noise, SearchModule record round-trip, y_var compat across strategies).
 - Verification: `pytest tests/ -q` → 54 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/safe-search — 2026-08-28 — safety-constrained selection (roadmap A1.5)
+- New `SafeSearchStrategy` (`safe`): SafeOpt-style wrapper around any surrogate-based
+  base strategy — a user-supplied `safety_fn(posterior, task_space)` returns
+  P(safe | task); only tasks with P(safe) >= threshold are eligible. If nothing is
+  safe, falls back to the highest-safety task so the loop never stalls.
+- Composes with `gp_ucb`, `gp_fixednoise`, `gp_temporal`; forwards `y_var`.
+- Registry: `STRATEGY_REGISTRY["safe"]` (kwargs: base_name, base_kwargs, safety_fn, threshold).
+- Tests: `tests/test_safe.py` (constraint never violated over 10 rounds, fallback,
+  unconstrained equality, surrogate-base requirement, y_var forwarding).
+- Verification: `pytest tests/ -q` → 59 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.

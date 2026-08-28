@@ -7,6 +7,7 @@ from .botorch import SingleTaskGPBackend, FixedNoiseGPBackend, MultiTaskGPBacken
 from .cnp import CNPBackend
 from .bandit import LUCBStrategy, SuccessiveEliminationStrategy
 from .contextual import TemporalGPStrategy
+from .safe import SafeSearchStrategy
 
 STRATEGY_REGISTRY = {
     "gp_ucb": GPUCBStrategy,
@@ -16,6 +17,7 @@ STRATEGY_REGISTRY = {
     "successive_elimination": SuccessiveEliminationStrategy,
     "gp_temporal": TemporalGPStrategy,
     "gp_fixednoise": GPFixedNoiseStrategy,
+    "safe": SafeSearchStrategy,
 }
 
 
@@ -34,5 +36,5 @@ def get_strategy(name, **kwargs):
 __all__ = ["SearchStrategy", "Posterior", "GPUCBStrategy", "SklearnGPBackend", "EIPolicy",
            "ThompsonPolicy", "BALDPolicy", "KnowledgeGradientPolicy", "OptunaTPEStrategy", "OptunaNSGA2Strategy",
            "SingleTaskGPBackend", "FixedNoiseGPBackend", "MultiTaskGPBackend", "CNPBackend",
-           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy", "GPFixedNoiseStrategy",
+           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy", "GPFixedNoiseStrategy", "SafeSearchStrategy",
            "get_strategy", "STRATEGY_REGISTRY"]
