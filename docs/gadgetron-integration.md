@@ -25,6 +25,41 @@ gadget that forwards reconstructed ISMRMRD images over that connection.
 scanner → Gadgetron (recon chain … → external-module gadget) ──TCP──▶ AutoNeuro GadgetronVolumeSource
 ```
 
+### The production topology (verified 2026-08-28 against the real server)
+
+The AutoNeuro deployment uses an **intermediary PC** between the scanner and
+the AutoNeuro machine; it runs a pure image-forward chain:
+
+```xml
+<readers><reader><slot>1022</slot>
+  <dll>gadgetron_mricore</dll><classname>MRIImageReader</classname></reader></readers>
+<writers><writer><slot>1022</slot>
+  <dll>gadgetron_mricore</dll><classname>MRIImageWriter</classname></writer></writers>
+<stream>
+  <external>
+    <connect address="<AutoNeuro host IP>" port="<AutoNeuro port>"/>
+  </external>
+</stream>
+```
+
+Key facts about this config, all confirmed by running it on Gadgetron 4.7.1:
+
+- **The host attribute is `address`** (not `host`; a `host` attribute is
+  silently ignored and the gadget falls back to `localhost`).
+- **Slot 1022** is the ISMRMRD image message id: the intermediary reads
+  already-reconstructed images (no recon on that PC) and forwards them via
+  the external gadget.
+- **The incoming TCP protocol** (upstream → port 9002) is: client sends the
+  chain config as a CONFIG message (XML content, mid 2), then the ISMRMRD
+  header (mid 3), then image messages (mid 1022), then close. The
+  external-module connection (port 18000) uses the same handshake in the
+  opposite direction (server sends config/header to AutoNeuro).
+- Rehearsal without a scanner: `scripts/simulate_gadgetron_pipe.py
+  --client-mode --config-file <chain.xml>` plays the upstream recon role and
+  pushes images through the real chain (verified: 3 images in → 3 volumes
+  out, zero server errors; see `experiments/E06/results/
+  e2e_production_config_2026-08-28.txt`).
+
 `GadgetronVolumeSource` (registry name `gadgetron`):
 
 - binds the configured port (`volume_source_kwargs.port`, default 18000) —

@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 demo_output/
 .DS_Store
+envs/
+data/
+node_modules/
