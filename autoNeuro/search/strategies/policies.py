@@ -52,8 +52,8 @@ class KnowledgeGradientPolicy:
     Uses the full posterior covariance (`cov`) and the predictive observation variance
     (`obs_variance`) when the surrogate provides them; otherwise falls back to a marginal
     approximation (covariance ignored, obs variance = predictive variance). The expectation
-    over the observation distribution is a deterministic Gaussian quadrature, so scores are
-    reproducible without an RNG.
+    over the observation distribution is computed on a deterministic Riemann grid with
+    Gaussian weights (101 points over ±5 sigma), so scores are reproducible without an RNG.
     """
 
     def __init__(self, n_z=101, z_width=5.0):

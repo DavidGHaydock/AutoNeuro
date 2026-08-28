@@ -11,7 +11,13 @@ Implemented on `main` (one git branch per part; see `CHANGELOG.md`):
 A1.1 (`feat/bai`), A1.4 (`feat/contextual-gp`), A1.5 (`feat/safe-search`),
 A2.1 (`feat/heteroscedastic-wiring`), A3.1 (`feat/kg-policy`), A4.1 (`feat/bai`),
 B1+B2 scoring primitives + nitorch Stage-1 loader (`feat/qc-gate`), B3
-(`feat/calibration-review`), B5 (`feat/session-audit`).
+(`feat/calibration-review`), B5 (`feat/session-audit`). Scope notes: A1.1 is delivered
+as one-pull-per-block empirical adaptations of LUCB / successive elimination (not
+literal replications); A1.5 is a safety-constrained wrapper (user-supplied P(safe) ≥
+threshold, `safety_fn` required) with SafeOpt's safe-set expansion machinery deferred;
+A2.1 is the fixed-noise path (`y_var` → per-observation noise) with hetGP's latent
+input-dependent noise model deferred. Review fixes (R02 remediation):
+`feat/review-r02-fixes`.
 
 Deferred (documented, not implemented): A1.2 BOED (needs loop-protocol work beyond the
 selection-policy seam), A1.3 preference-based search (requires a comparison-query protocol
@@ -27,17 +33,17 @@ B4 drift monitor (related to `gp_temporal`), B6 cross-subject consistency review
 ### A1. Framing-level
 | # | Candidate | What it is | Priority |
 |---|---|---|---|
-| A1.1 | **Fixed-budget best-arm identification (BAI)** — LUCB, Successive Elimination, UGapE, racing | A session *is* BAI (identify the best task in ~50 noisy pulls). Gives the right evaluation metric (P(correct identification)) and principled stopping (fixed-confidence). BCI precedent: Zhou et al., TMLR 2024 (arXiv:2305.11908). | **P0** |
+| A1.1 | **Fixed-budget best-arm identification (BAI)** — LUCB, Successive Elimination, UGapE, racing | A session *is* BAI (identify the best task in ~50 noisy pulls). Gives the right evaluation metric (P(correct identification)) and principled stopping (fixed-confidence). BCI precedent: Zhou et al., TMLR 2024 (arXiv:2305.11908). Delivered as one-pull-per-block empirical adaptations of LUCB / successive elimination (one task pull per block, Gaussian estimated-sd bounds). | **P0** |
 | A1.2 | **Bayesian optimal experimental design (BOED)** / variational BED (Foster et al. 2019; Kleinegesse & Gutmann 2020) | Choose the next task to maximise expected information gain; principled generalisation of the BALD policy. | P1 |
 | A1.3 | **Preference-based selection** — Preferential BO (González et al. 2017), skew-GP PBO (Takeno et al., ICML 2023), PABBO (ICLR 2025), dueling bandits | Optimise *ordinal* outcomes ("block B felt better than A") for subjective/clinical endpoints. New science for affective neuroadaptive designs. | P1 |
 | A1.4 | **Contextual / non-stationary surrogates** — contextual GP-UCB (Krause & Ong 2011), time-indexed kernels, EXP3 fallback | Model drift (habituation, fatigue, learning). Block index as an input dimension is a small change; the paper's own data hint at drift. | P0/P1 |
-| A1.5 | **Safe / constrained search** — SafeOpt/StageOpt (Sui et al. 2015, 2018), CVaR-BO, robust BO (Bogunovic et al. 2018) | Constrain exploration to tasks predicted safe (stimulus intensity, comfort). Precedent: SAFE-OPT for DBS parameters (Brain Stimulation 2024). | P1 |
+| A1.5 | **Safe / constrained search** — SafeOpt/StageOpt (Sui et al. 2015, 2018), CVaR-BO, robust BO (Bogunovic et al. 2018) | Constrain exploration to tasks predicted safe (stimulus intensity, comfort). Precedent: SAFE-OPT for DBS parameters (Brain Stimulation 2024). Delivered: P(safe) ≥ threshold wrapper with a required `safety_fn`; SafeOpt's safe-set expansion machinery deferred. | P1 |
 | A1.6 | **Multi-task / hierarchical surrogates across subjects** — multi-task GP (Bonilla et al. 2008) | Borrow strength across participants; warm-start each session from earlier subjects. Companion of the CNP path (A2.2). | P1 |
 
 ### A2. Surrogate-model level
 | # | Candidate | What it is | Priority |
 |---|---|---|---|
-| A2.1 | **hetGP** — heteroscedastic GP with input-dependent noise (Binois et al. 2018) | Proper model for block-length-dependent metric variance; upgrade of the alpha-array / FixedNoiseGP path. | **P0** |
+| A2.1 | **hetGP** — heteroscedastic GP with input-dependent noise (Binois et al. 2018) | Proper model for block-length-dependent metric variance; upgrade of the alpha-array / FixedNoiseGP path. Delivered: the fixed-noise path (`y_var` → per-observation noise); hetGP's latent input-dependent noise model deferred. | **P0** |
 | A2.2 | **Meta-learned / in-context surrogates** — CNP/ConvCNP/ANP (Garnelo et al. 2018; Gordon et al. 2020), Transformer Neural Processes for BO (Maraval et al., NeurIPS 2023), **PFNs4BO** (Hollmann et al., ICML 2023), **TabPFN** (Hollmann et al., Nature 2023) | Amortised: one forward pass at decision time; meta-trained on a corpus of response surfaces. `CNPBackend` stub already exists; TabPFN is a drop-in backend. | **P0** for paper discussion; P1 for code |
 | A2.3 | **Robust / heavy-tailed GP** (t-likelihood) + block-level outlier veto | Motion spikes / bad blocks must not skew the posterior. | P1 |
 | A2.4 | **Kalman / state-space online GLM** (Roche et al. 2004) — filtered-metric path | Whitened, smoothed observation stream into the surrogate; reviewer-offered option (a) for the AR(1) point. | P1 |
@@ -54,7 +60,7 @@ B4 drift monitor (related to `gp_temporal`), B6 cross-subject consistency review
 ### A4. Stopping-rule level
 | # | Candidate | What it is | Priority |
 |---|---|---|---|
-| A4.1 | **Fixed-confidence BAI stopping** — posterior-probability-of-argmax test (precedent: Lorenz & Montana, arXiv:1511.07827) | Stop when P(optimal task | data) > 1−δ; upgrades `stable_argmax`/`posterior_variance` with a statistical criterion. | **P0** |
+| A4.1 | **Fixed-confidence BAI stopping** — posterior-probability-of-argmax test (precedent: Lorenz & Monti, arXiv:1511.07827) | Stop when P(optimal task | data) > 1−δ; upgrades `stable_argmax`/`posterior_variance` with a statistical criterion. | **P0** |
 
 ## B. Review pipelines that can slot into the loop
 
@@ -80,11 +86,11 @@ committing the loop; keep the ANTs path behind the same seam. Risk register and 
 ## D. Suggested next release (ranked)
 
 1. TabPFN backend (drop-in surrogate) + KG selection policy + fixed-confidence BAI stopping.
-2. hetGP backend (BoTorch FixedNoiseGP path is half-built).
+2. hetGP backend (latent-noise model; the FixedNoiseGP fixed-noise path is delivered — A2.1).
 3. Contextual GP with block-index input (small change; documents the non-stationarity stance).
-4. Calibration review gate (B3) + session-end audit report (B5) on the decision-record schema.
-5. Per-volume QC gate (B1) — the nitorch project's deliverable.
-6. SafeOpt-style constraint wrapper (A1.5) on small grids.
+4. ~~Calibration review gate (B3) + session-end audit report (B5)~~ — delivered (`feat/calibration-review`, `feat/session-audit`).
+5. Per-volume QC gate (B1) — the nitorch project's deliverable (scoring primitives delivered in `feat/qc-gate`; loop wiring pending).
+6. ~~SafeOpt-style constraint wrapper (A1.5) on small grids~~ — delivered (`feat/safe-search`); SafeOpt's expansion machinery remains a future option.
 7. Preference-based search (A1.3) — new science.
 8. CNP meta-training on a synthetic + prior-subject corpus (A2.2) — the real "deep surrogate" milestone.
 

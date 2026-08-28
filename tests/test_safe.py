@@ -43,14 +43,10 @@ def test_safe_fallback_when_nothing_is_safe():
     assert np.isfinite(acq).any()  # falls back to max-safety tasks, loop does not stall
 
 
-def test_safe_without_safety_fn_equals_base_eligibility():
-    ts = _ts()
-    strat = get_strategy("safe", base_name="gp_ucb")  # no constraint: everything safe
-    rng = np.random.default_rng(2)
-    X = list(ts.points[rng.choice(len(ts.points), size=5, replace=False)])
-    y = [1.5 - 1.2 * (x[0] - 1.0) ** 2 + rng.normal(0, 0.5) for x in X]
-    nxt, acq = strat.select_next(X, y, ts, rng=rng)
-    assert nxt.shape == (1,) and np.all(np.isfinite(acq))
+def test_safe_requires_safety_fn():
+    import pytest
+    with pytest.raises(ValueError):
+        get_strategy("safe", base_name="gp_ucb")  # no safety_fn: constraint would be a no-op
 
 
 def test_safe_requires_surrogate_base():

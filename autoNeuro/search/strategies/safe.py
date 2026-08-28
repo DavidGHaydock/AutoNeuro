@@ -3,10 +3,12 @@ threshold — roadmap A1.5 (SafeOpt-style constraint; Sui et al. 2015; precedent
 SAFE-OPT for deep-brain-stimulation parameter search).
 
 The wrapper composes with any surrogate-based base strategy: after the base computes
-the surrogate posterior, a user-supplied `safety_fn(posterior, task_space)` returns
-P(safe | task) for every candidate task; only tasks with P(safe) >= threshold are
-eligible for selection. If no task is safe, the wrapper falls back to the task(s)
+the surrogate posterior, a required user-supplied `safety_fn(posterior, task_space)`
+returns P(safe | task) for every candidate task; only tasks with P(safe) >= threshold
+are eligible for selection. If no task is safe, the wrapper falls back to the task(s)
 with the highest safety score (ties broken by RNG), so the loop never stalls.
+Constructing the wrapper without a `safety_fn` raises ValueError (a permissive default
+would silently disable the constraint).
 """
 import numpy as np
 
@@ -25,8 +27,10 @@ class SafeSearchStrategy(SearchStrategy):
         self.base = get_strategy(base_name, **(base_kwargs or {}))
         if getattr(self.base, "backend", None) is None:
             raise ValueError("safe requires a surrogate-based base strategy (e.g., gp_ucb)")
-        self.safety_fn = safety_fn if safety_fn is not None else (
-            lambda posterior, task_space: np.ones(len(task_space.points)))
+        if safety_fn is None:
+            raise ValueError("safe requires a safety_fn(posterior, task_space) -> P(safe|task); "
+                             "a permissive default would silently disable the constraint")
+        self.safety_fn = safety_fn
         self.threshold = float(threshold)
         self.seed = seed
         super().__init__(backend=self.base.backend, selection_policy=self.base.selection_policy,

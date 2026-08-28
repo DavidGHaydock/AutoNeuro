@@ -3,6 +3,34 @@
 One entry per git branch merged into `main`. Format:
 `branch — date — what changed — verification`.
 
+## feat/review-r02-fixes — 2026-08-28 — R02 remediation (10 review findings)
+- `processing/qc.py`: `dvars(..., normalize=True)` computes Power-style
+  intensity-normalized DVARS (each volume scaled by its own mean;
+  fraction-of-signal units, scale-invariant; raw RMS kept as `dvars(...
+  normalize=False)`); `flag_volume` now flags on normalized DVARS by default
+  with `dvars_threshold=0.005` (0.5% signal change, Power et al. 2012
+  convention) and also returns `dvars_raw`.
+- `search/strategies/safe.py`: the `safe` wrapper now **requires** a
+  `safety_fn` (ValueError when missing) — a permissive default silently
+  disabled the constraint.
+- `processing/volume_sources/`: real keyed `VOLUME_SOURCE_REGISTRY` +
+  `get_volume_source` (offline / directory_watcher / bids_replay / nitorch);
+  new `OfflineVolumeSource` (lazy 4-D NIfTI replay via nibabel with per-volume
+  affine / voxel-size metadata), closing the gap between the `volume_source`
+  config key and the code.
+- Code nits: removed unused `T = max(len(y), 1)` in `bandit.py`; corrected the
+  KG docstring ("Riemann grid with Gaussian weights", not Gaussian quadrature).
+- Docs: `terminology.md` (strategy registry list, stopping-rule row,
+  volume-source row), `module-guide.md` (test count; volume-source registry
+  wording), `roadmap.md` (A1.1/A1.5/A2.1 delivered-scope notes; A4.1 citation
+  "Lorenz & Monti"; §D released-item annotations), `config.py` comments
+  (posterior_argmax, nitorch).
+- Tests: `test_qc.py` (+3: normalized DVARS, scale invariance, default
+  threshold flagging), `test_safe.py` (safety_fn required), 
+  `test_volume_sources.py` (+2: registry dispatcher, offline NIfTI replay).
+- Verification: `pytest tests/ -q` → 82 passed, 2 skipped; nitorch source tests
+  3/3 under the nitorch venv; run_loop smoke OK.
+
 ## baseline — 2026-08-28 — canonical package baseline
 - Post-terminology-overhaul state of the canonical AutoNeuro codebase
   (search module vocabulary; docs: terminology, architecture, module-guide, roadmap).

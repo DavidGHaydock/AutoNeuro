@@ -46,11 +46,11 @@ class Config:
     task_space_kwargs: Dict[str, Any] = field(default_factory=dict)
 
     # --- new: stopping rule  ---
-    stopping_rule: str = "none"         # none | stable_argmax | posterior_variance
+    stopping_rule: str = "none"         # none | stable_argmax | posterior_variance | posterior_argmax
     stopping_kwargs: Dict[str, Any] = field(default_factory=lambda: {"k": 3})
 
     # --- new: volume source  ---
-    volume_source: str = "offline"      # offline | directory_watcher | bids_replay
+    volume_source: str = "offline"      # offline | directory_watcher | bids_replay | nitorch
     volume_source_kwargs: Dict[str, Any] = field(default_factory=dict)
 
     # --- new: task-source adapter  ---

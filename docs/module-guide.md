@@ -62,8 +62,9 @@ and wrap it in a strategy, or swap it into an existing strategy's constructor.
 ## Add a volume source
 
 1. Implement the `VolumeSource` protocol in `autoNeuro/processing/volume_sources/`
-   (yield `(volume, meta)` per TR; `offline` / `directory_watcher` / `bids_replay` exist).
-2. Register in `processing/volume_sources/__init__.py`.
+   (yield `(volume, meta)` per TR; `offline` / `directory_watcher` / `bids_replay` /
+   `nitorch` exist).
+2. Register in `VOLUME_SOURCE_REGISTRY` in `processing/volume_sources/__init__.py`.
 3. Select: `Config(volume_source="my_source", volume_source_kwargs={...})`.
 
 ## Removing a module
@@ -83,6 +84,7 @@ other registries are untouched — that is the point of the seams.
 
 ## Running the tests
 
-    python -m pytest tests/ -q      # 30 passed, 1 skipped (BoTorch backend without torch)
+    python -m pytest tests/ -q      # 77 passed, 2 skipped (BoTorch backend without torch;
+                                    # nitorch source without nitorch)
 
 Environment: `envs/autoneuro-venv` in the sandbox root (sklearn, optuna, nibabel).

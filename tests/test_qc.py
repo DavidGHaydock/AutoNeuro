@@ -15,6 +15,33 @@ def test_dvars_spike_detected():
     assert dvars(base, spike) == 5.0
 
 
+def test_dvars_normalized_uses_fraction_of_signal():
+    # a spatially varying spike (half the volume +5) on ~100-mean data is ~3-4% of signal
+    base = np.random.default_rng(4).normal(100, 1, (4, 4, 4))
+    spike = base.copy()
+    spike[:2] += 5.0
+    ref = np.sqrt(np.mean((spike / spike.mean() - base / base.mean()) ** 2))
+    assert np.isclose(dvars(base, spike, normalize=True), ref, atol=1e-9)
+    assert 0.02 < dvars(base, spike, normalize=True) < 0.05
+
+
+def test_dvars_normalized_scale_invariant():
+    # global intensity scaling must not produce a DVARS signal
+    base = np.random.default_rng(5).normal(100, 5, (4, 4, 4))
+    scaled = base * 2.0
+    assert dvars(base, scaled, normalize=True) < 1e-9
+
+
+def test_flag_volume_dvars_default_threshold():
+    # default dvars_threshold (0.5% signal change) flags a spatially varying 3-unit spike
+    base = np.random.default_rng(6).normal(100, 1, (4, 4, 4))
+    spike = base.copy()
+    spike[:2] += 3.0
+    out = flag_volume(spike, base)  # ~2% of signal, spatially varying
+    assert out["dvars"] > 0.005
+    assert out["flagged"] is True
+
+
 def test_framewise_displacement_known_motion():
     # 1 mm translation step -> FD = 1.0; rotation ignored for pure translation
     motion = np.array([[0.0, 0, 0, 0, 0, 0], [1.0, 0, 0, 0, 0, 0]])

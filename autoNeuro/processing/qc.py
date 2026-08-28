@@ -7,16 +7,32 @@ Pure-numpy scoring primitives that can gate the loop at two points:
   block-level metric veto).
 
 Thresholds follow the real-time fMRI QC literature (FD ~ 0.5 mm; Power et al. 2012;
-HBM 2020 real-time quality and denoising). These primitives are deliberately
-stateless and deterministic; the loop decides how to act on the flags.
+HBM 2020 real-time quality and denoising). DVARS is computed on intensity-normalized
+data (each volume scaled by its own mean, fraction-of-signal units), following Power
+et al. 2012; the default DVARS flag threshold is 0.5% signal change. These primitives
+are deliberately stateless and deterministic; the loop decides how to act on the flags.
 """
 import numpy as np
 
 
-def dvars(vol, prev_vol):
-    """DVARS: RMS of the voxel-wise temporal difference (Power et al. 2012)."""
-    d = np.asarray(vol, float) - np.asarray(prev_vol, float)
-    return float(np.sqrt(np.mean(d ** 2)))
+def dvars(vol, prev_vol, normalize=False, eps=1e-9):
+    """DVARS: RMS of the voxel-wise temporal difference (Power et al. 2012).
+
+    With ``normalize=True``, each volume is first scaled by its own mean
+    (intensity normalization), so the result is in fraction-of-signal units
+    (e.g. 0.005 = 0.5% signal change) and is invariant to global intensity
+    scaling. If a volume mean is ~0 (degenerate), the raw RMS is returned.
+    With ``normalize=False`` (default), the raw RMS difference is returned.
+    """
+    vol = np.asarray(vol, float)
+    prev = np.asarray(prev_vol, float)
+    if not normalize:
+        return float(np.sqrt(np.mean((vol - prev) ** 2)))
+    mv = float(np.mean(vol))
+    mp = float(np.mean(prev))
+    if abs(mv) < eps or abs(mp) < eps:
+        return float(np.sqrt(np.mean((vol - prev) ** 2)))
+    return float(np.sqrt(np.mean((vol / mv - prev / mp) ** 2)))
 
 
 def framewise_displacement(motion_params, radius=50.0):
@@ -35,12 +51,15 @@ def framewise_displacement(motion_params, radius=50.0):
     return float(fd.max())
 
 
-def flag_volume(vol, prev_vol, motion_params=None, fd_threshold=0.5, dvars_threshold=None):
-    """Score one volume against the previous one. Returns a dict with `dvars`, `fd`
-    (None if no motion parameters given) and `flagged` (bool). Flagged when
-    dvars > dvars_threshold (if given) or fd > fd_threshold (if motion given)."""
+def flag_volume(vol, prev_vol, motion_params=None, fd_threshold=0.5, dvars_threshold=0.005):
+    """Score one volume against the previous one. Returns a dict with `dvars`
+    (intensity-normalized, fraction-of-signal units; Power et al. 2012),
+    `dvars_raw` (RMS in raw units), `fd` (None if no motion parameters given)
+    and `flagged` (bool). Flagged when dvars > dvars_threshold (default 0.5%
+    signal change) or fd > fd_threshold (if motion given)."""
     out = {
-        "dvars": dvars(vol, prev_vol),
+        "dvars": dvars(vol, prev_vol, normalize=True),
+        "dvars_raw": dvars(vol, prev_vol, normalize=False),
         "fd": framewise_displacement(motion_params) if motion_params is not None else None,
     }
     flags = []

@@ -62,7 +62,6 @@ class LUCBStrategy(EmpiricalBanditStrategy):
     def select_next(self, X, y, task_space, rng=None, y_var=None):
         rng = rng if rng is not None else np.random.default_rng(self.seed)
         counts, mean, sd = self._stats(X, y, task_space)
-        T = max(len(y), 1)
         width = self.beta * sd / np.sqrt(np.maximum(counts, 1.0))
         ucb = mean + width
         acq = ucb  # selection scores = UCB values (for the decision record)
@@ -91,7 +90,6 @@ class SuccessiveEliminationStrategy(EmpiricalBanditStrategy):
     def select_next(self, X, y, task_space, rng=None, y_var=None):
         rng = rng if rng is not None else np.random.default_rng(self.seed)
         counts, mean, sd = self._stats(X, y, task_space)
-        T = max(len(y), 1)
         width = self.beta * sd / np.sqrt(np.maximum(counts, 1.0))
         ucb = mean + width
         lcb = mean - width
