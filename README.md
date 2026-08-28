@@ -1,0 +1,79 @@
+# AutoNeuro — modular extension package
+
+This is the canonical AutoNeuro codebase: the modular layer for real-time, closed-loop
+(neuroadaptive) fMRI. It implements the pluggable components described in the AutoNeuro manuscript:
+interchangeable **search modules** (surrogate model + selection policy), **metric modules**,
+**task spaces**, and **volume sources**, together with the supporting tests.
+
+Terminology is canonicalised — see `docs/terminology.md` before naming anything.
+
+## Package layout
+
+    autoNeuro/
+      core/
+        config.py           # configuration dataclass for all seams
+        task_space.py       # TaskSpace: discrete / continuous / embedding-based
+        task_adapters.py    # task-source adapters (BIDS events, task batteries, Cognitive Atlas)
+      search/
+        search_module.py    # SearchModule: strategy + stopping rule orchestration
+        legacy.py           # verbatim reference implementation of the online search module (conformance)
+        stopping.py         # stopping rules
+        strategies/         # strategies (surrogate + selection policy) + policy + surrogate backends
+      processing/
+        metrics/            # metric registry (GLM contrasts, decoding, RSA, behavioural)
+        volume_sources/     # volume sources (offline, directory-watcher, BIDS replay)
+      utils/
+        saving.py           # backend-agnostic decision records
+    tests/                  # pytest suite
+    docs/                   # terminology, architecture, module guide, roadmap
+
+## Key interfaces
+
+- **SearchStrategy** (`search/strategies`): surrogate + selection policy used to select the next
+  task-space point. Implemented: GP-UCB (default), random, balanced, Optuna TPE, Optuna NSGA-II
+  (multi-objective). Surrogate backends: scikit-learn GP, fixed-noise GP (heteroscedastic), BoTorch
+  single-task GP (optional), multi-task GP (stub), conditional neural process (stub).
+- **SelectionPolicy** (`search/strategies/policies.py`): UCB, expected improvement, Thompson
+  sampling, information-gain (BALD). (Not "acquisition" — that term is reserved for scanner data.)
+- **StoppingRule** (`search/stopping.py`): `stable_argmax`, `posterior_variance`.
+- **Metric** (`processing/metrics`): per-block brain metrics — two-region GLM difference (default;
+  direction configurable), generic region-weighted GLM contrast, decoding accuracy, representational
+  dissimilarity, behavioural accuracy.
+- **TaskSpace** (`core/task_space.py`): discrete grids, continuous bounded spaces, embeddings of
+  high-dimensional task features (PCA/MDS).
+- **VolumeSource** (`processing/volume_sources`): offline NIfTI replay, directory-watcher polling,
+  BIDS/OpenNeuro replay at the scan TR.
+
+## Usage
+
+    from autoNeuro.core.config import Config
+    from autoNeuro.core.task_space import DiscreteTaskSpace
+    from autoNeuro.search import SearchModule
+
+    cfg = Config()                                   # defaults match the paper's demonstration
+    space = DiscreteTaskSpace(points=[-1,-0.5,0,0.5,1],
+                              task_ids=["fast_tap","slow_tap","rest",
+                                        "low_opac_checker","high_opac_checker"])
+    search_module = SearchModule(cfg)
+    task_id = search_module.select_next_task(X, y, space, burn_in=False, save_path="decisions/")
+
+End-to-end demonstration on synthetic data: `python -m autoNeuro.run_loop`.
+
+## Tests
+
+    python -m pytest tests/ -q
+
+Covers: strategy and policy behaviour; conformance of the refactored GP-UCB search module to the
+verbatim legacy online implementation; metric correctness (direction parameter, equivalence of the
+generic contrast to the default metric); task spaces; task adapters; volume sources; stopping rules;
+and the backend-agnostic decision-record schema.
+
+## Optional dependencies
+
+- `torch`, `botorch`, `gpytorch` enable the BoTorch backends (qUCB/qEI).
+- `optuna` enables the TPE and NSGA-II strategies.
+- `nibabel` is required for NIfTI-based volume sources.
+
+## How to add / remove modules
+
+See `docs/module-guide.md`. Registry pattern: implement the interface → register → select via config → test.

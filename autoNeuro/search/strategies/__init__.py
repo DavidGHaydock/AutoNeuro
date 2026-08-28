@@ -1,0 +1,31 @@
+"""SearchStrategy registry ."""
+from .base import SearchStrategy, Posterior
+from .gp import GPUCBStrategy, SklearnGPBackend, kappa_schedule, intended_kernel
+from .policies import EIPolicy, ThompsonPolicy, BALDPolicy
+from .optuna import OptunaTPEStrategy, OptunaNSGA2Strategy
+from .botorch import SingleTaskGPBackend, FixedNoiseGPBackend, MultiTaskGPBackend
+from .cnp import CNPBackend
+
+STRATEGY_REGISTRY = {
+    "gp_ucb": GPUCBStrategy,
+    "optuna_tpe": OptunaTPEStrategy,
+    "optuna_nsga2": OptunaNSGA2Strategy,
+}
+
+
+def get_strategy(name, **kwargs):
+    if name == "random":
+        from .random import RandomStrategy
+        return RandomStrategy()
+    if name == "balanced":
+        from .random import BalancedStrategy
+        return BalancedStrategy()
+    if name not in STRATEGY_REGISTRY:
+        raise ValueError(f"Unknown search strategy: {name}. Available: {list(STRATEGY_REGISTRY)} + random, balanced")
+    return STRATEGY_REGISTRY[name](**kwargs)
+
+
+__all__ = ["SearchStrategy", "Posterior", "GPUCBStrategy", "SklearnGPBackend", "EIPolicy",
+           "ThompsonPolicy", "BALDPolicy", "OptunaTPEStrategy", "OptunaNSGA2Strategy",
+           "SingleTaskGPBackend", "FixedNoiseGPBackend", "MultiTaskGPBackend", "CNPBackend",
+           "get_strategy", "STRATEGY_REGISTRY"]
