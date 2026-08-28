@@ -37,3 +37,14 @@ One entry per git branch merged into `main`. Format:
   determinism, kwargs compat), `test_strategies.py` (KG end-to-end with backend,
   unknown-policy guard).
 - Verification: `pytest tests/ -q` → 45 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/contextual-gp — 2026-08-28 — temporal GP surrogate (roadmap A1.4)
+- New `TemporalGPBackend` / `TemporalGPStrategy` (`gp_temporal`): GP over
+  (task coordinate, block index) with per-dimension length scales, so the response
+  surface may drift within a session (habituation, fatigue, learning). The posterior
+  is always evaluated at "now" (the next block index), so the strategy interface is
+  unchanged; selection policies ucb/ei/thompson/bald/kg supported.
+- Registry: `STRATEGY_REGISTRY["gp_temporal"]`.
+- Tests: `tests/test_contextual.py` (drift tracking beats vanilla GP on a seeded
+  drifting surface, valid selection, determinism, no-drift robustness, state).
+- Verification: `pytest tests/ -q` → 50 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
