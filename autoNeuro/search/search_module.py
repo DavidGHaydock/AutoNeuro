@@ -69,6 +69,11 @@ class SearchModule:
                 post = backend.posterior(np.asarray(task_space.points, float))
             except Exception:
                 post = None
+        try:
+            from .calibration import calibration_summary
+            calibration = calibration_summary(X, y, self.strategy)
+        except Exception:
+            calibration = None
         return {
             "chosen_point": np.asarray(point, float).tolist(),
             "chosen_task_id": task_id,
@@ -79,6 +84,7 @@ class SearchModule:
             "backend": getattr(backend, "state", lambda: {"backend": None})() if backend is not None else None,
             "selection_policy": getattr(self.strategy, "selection_policy_name", getattr(self.strategy, "name", None)),
             "observation_variances": np.asarray(y_var, float).tolist() if y_var is not None else None,
+            "calibration": calibration,
             "n_observations": len(y),
             "wall_clock": time.time(),
         }

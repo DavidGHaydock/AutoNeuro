@@ -71,3 +71,16 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_safe.py` (constraint never violated over 10 rounds, fallback,
   unconstrained equality, surrogate-base requirement, y_var forwarding).
 - Verification: `pytest tests/ -q` → 59 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/calibration-review — 2026-08-28 — surrogate calibration review (roadmap B3)
+- New `autoNeuro/search/calibration.py`: `calibration_summary(X, y, strategy)` —
+  chronological-holdout calibration check (fit on the first blocks, evaluate
+  standardized residuals z = (y - mu)/sd on the last blocks): interval coverage
+  (68%/95%), mean |z|, predictive sd at holdout, and flags for miscalibration
+  (coverage_95 < 0.8) and degenerate fits (zero predictive uncertainty with varying
+  data). Returns None when no surrogate or insufficient data.
+- Decision records now carry a `calibration` block (computed per selection), so every
+  run is auditable from its saved records.
+- Tests: `tests/test_calibration.py` (well-specified pass, drift-induced flag,
+  too-small guard, no-surrogate guard, record round-trip).
+- Verification: `pytest tests/ -q` → 64 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
