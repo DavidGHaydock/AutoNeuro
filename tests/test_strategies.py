@@ -34,6 +34,26 @@ def test_conformance_legacy_vs_refactor(seeded_data, ts):
     assert corr > 0.9999, f"selection not affine-equivalent to legacy (corr={corr:.5f})"
 
 
+def test_kg_selection_policy_with_backend(ts):
+    """Knowledge-gradient selection via the gp_ucb strategy: uses the backend's
+    posterior covariance and observation variance; scores finite and reproducible."""
+    rng = np.random.default_rng(0)
+    X = list(ts.points[rng.choice(len(ts.points), size=5, replace=False)])
+    y = [1.5 - 1.2 * (x[0] - 1.0) ** 2 + rng.normal(0, 0.5) for x in X]
+    strat = get_strategy("gp_ucb", selection_policy="kg", fix_amplitude=True)
+    nxt1, acq1 = strat.select_next(X, y, ts, rng=rng)
+    nxt2, acq2 = strat.select_next(X, y, ts, rng=rng)
+    assert nxt1.shape == (1,)
+    assert np.all(np.isfinite(acq1)) and np.all(acq1 >= 0)
+    assert np.array_equal(acq1, acq2)  # deterministic quadrature
+
+
+def test_gp_ucb_unknown_selection_policy_raises(ts):
+    import pytest
+    with pytest.raises(ValueError):
+        get_strategy("gp_ucb", selection_policy="not_a_policy")
+
+
 def test_random_and_balanced(ts):
     r = get_strategy("random")
     p, _ = r.select_next([], [], ts)

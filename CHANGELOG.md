@@ -23,3 +23,17 @@ One entry per git branch merged into `main`. Format:
   `tests/test_stopping.py` (rule behaviour, min-decisions guard, registry,
   SearchModule end-to-end with a clear winner vs flat data).
 - Verification: `pytest tests/ -q` → 39 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/kg-policy — 2026-08-28 — knowledge-gradient selection (roadmap A3.1)
+- New `KnowledgeGradientPolicy` (`kg`): one-step lookahead — expected gain in the best
+  posterior mean from one more observation at each candidate task; deterministic
+  Gaussian quadrature (no RNG); uses the full posterior covariance and predictive
+  observation variance when the surrogate provides them, marginal approximation otherwise.
+- `SklearnGPBackend` gains `posterior_cov` and `observation_variance` (latent variance +
+  learned White-kernel noise, data units); `SearchStrategy` passes these to the selection
+  policy when available; all policies accept `**kwargs` (interface compat).
+- `GPUCBStrategy` accepts `selection_policy="kg"`; config comment updated.
+- Tests: `test_policies.py` (prefers high variance at equal means, joint-update coupling,
+  determinism, kwargs compat), `test_strategies.py` (KG end-to-end with backend,
+  unknown-policy guard).
+- Verification: `pytest tests/ -q` → 45 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.

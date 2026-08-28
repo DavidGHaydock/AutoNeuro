@@ -35,7 +35,7 @@ class Config:
         "kappa0": 50.0,
         "nu": 2.0,
         "fix_amplitude": True,        # intended kernel (avoids the online amplitude-collapse degeneracy)
-        "selection_policy": "ucb",              # ucb | ei | thompson | bald
+        "selection_policy": "ucb",              # ucb | ei | thompson | bald | kg
     })
 
     # --- new: metric kwargs (P0) ---

@@ -1,4 +1,10 @@
-"""Selection policies: UCB, EI, Thompson and BALD."""
+"""Selection policies: UCB, EI, Thompson, BALD and knowledge gradient (KG).
+
+A selection policy scores every candidate task from the surrogate posterior; the
+search module selects the argmax. Scores accept optional `obs_variance` / `cov`
+keyword arguments (used by the knowledge gradient), which the search strategy
+passes through when the surrogate backend provides them.
+"""
 import numpy as np
 from .base import Posterior
 
@@ -9,7 +15,7 @@ class EIPolicy:
     def __init__(self, xi=0.05):
         self.xi = xi
 
-    def score(self, posterior, step=0, y_best=None, y=None):
+    def score(self, posterior, step=0, y_best=None, y=None, **kwargs):
         from scipy.stats import norm
         mu, var = posterior.mean, np.clip(posterior.variance, 0, None)
         sd = np.sqrt(var)
@@ -26,7 +32,7 @@ class ThompsonPolicy:
     def __init__(self, seed=0):
         self.seed = seed
 
-    def score(self, posterior, step=0, y_best=None, y=None):
+    def score(self, posterior, step=0, y_best=None, y=None, **kwargs):
         rng = np.random.default_rng(self.seed + step)
         return posterior.sample(1, rng=rng)[0]
 
@@ -35,5 +41,49 @@ class BALDPolicy:
     """Information-gain / uncertainty sampling: for a GP with constant noise, BALD ~ predictive
     variance (Houlsby et al. 2011; Gal et al. 2017). Scores unexplored regions highest."""
 
-    def score(self, posterior, step=0, y_best=None, y=None):
+    def score(self, posterior, step=0, y_best=None, y=None, **kwargs):
         return posterior.variance
+
+
+class KnowledgeGradientPolicy:
+    """One-step lookahead (knowledge gradient; Frazier, Powell & Dayanik 2009): the expected
+    gain in the best posterior mean from one additional observation at each candidate task.
+
+    Uses the full posterior covariance (`cov`) and the predictive observation variance
+    (`obs_variance`) when the surrogate provides them; otherwise falls back to a marginal
+    approximation (covariance ignored, obs variance = predictive variance). The expectation
+    over the observation distribution is a deterministic Gaussian quadrature, so scores are
+    reproducible without an RNG.
+    """
+
+    def __init__(self, n_z=101, z_width=5.0):
+        self.n_z = n_z
+        self.z_width = z_width
+
+    def score(self, posterior, step=0, y_best=None, y=None, obs_variance=None, cov=None):
+        mu = np.asarray(posterior.mean, float)
+        var = np.clip(np.asarray(posterior.variance, float), 0, None)
+        n = len(mu)
+        if n == 0:
+            return np.zeros(0)
+        best = float(mu.max())
+        obs_var = np.clip(np.asarray(obs_variance, float) if obs_variance is not None else var, 1e-12, None)
+        if cov is None:
+            cov = np.diag(var)
+        else:
+            cov = np.asarray(cov, float)
+        zs = np.linspace(-self.z_width, self.z_width, self.n_z)
+        weights = np.exp(-0.5 * zs ** 2)
+        weights /= weights.sum()
+        kg = np.zeros(n)
+        for i in range(n):
+            sd_i = np.sqrt(var[i] + obs_var[i])
+            mu_i = mu[i]
+            coeff = cov[:, i] / (var[i] + obs_var[i])
+            gain = np.zeros(self.n_z)
+            for k, z in enumerate(zs):
+                z_obs = mu_i + sd_i * z
+                mu_new = mu + coeff * (z_obs - mu_i)
+                gain[k] = max(mu_new.max() - best, 0.0)
+            kg[i] = float(np.dot(weights, gain))
+        return kg

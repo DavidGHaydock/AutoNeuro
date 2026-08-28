@@ -58,6 +58,22 @@ class SklearnGPBackend:
         mu, sd = self.gpr.predict(np.asarray(X_cand, float), return_std=True)
         return Posterior(mean=mu * self._y_std + self._y_mean, variance=(sd * self._y_std) ** 2)
 
+    def posterior_cov(self, X_cand):
+        """Full latent posterior covariance over the candidates (for lookahead policies)."""
+        cov = self.gpr.predict(np.asarray(X_cand, float), return_cov=True)[1]
+        return cov * (self._y_std ** 2)
+
+    def observation_variance(self, X_cand):
+        """Predictive variance of a *new observation* (latent variance + learned White-kernel
+        noise), in data units."""
+        sd = self.gpr.predict(np.asarray(X_cand, float), return_std=True)[1]
+        latent = (sd * self._y_std) ** 2
+        try:
+            noise = float(self.gpr.kernel_.k1.noise_level) * (self._y_std ** 2)
+        except Exception:
+            noise = 0.0
+        return latent + noise
+
     def state(self):
         return {"backend": "sklearn_gp", "kernel": str(self.gpr.kernel_) if self.gpr else None,
                 "fix_amplitude": self.fix_amplitude, "nu": self.nu}
@@ -68,7 +84,7 @@ class UCBPolicy:
         self.schedule = schedule
         self.kappa0 = kappa0
 
-    def score(self, posterior, step=0, y_best=None, y=None):
+    def score(self, posterior, step=0, y_best=None, y=None, **kwargs):
         kappa = kappa_schedule(step, self.schedule, self.kappa0)
         return posterior.mean + kappa * np.sqrt(posterior.variance)
 
@@ -91,6 +107,9 @@ class GPUCBStrategy(SearchStrategy):
         elif selection_policy == "bald":
             from .policies import BALDPolicy
             pol = BALDPolicy()
+        elif selection_policy == "kg":
+            from .policies import KnowledgeGradientPolicy
+            pol = KnowledgeGradientPolicy()
         else:
             raise ValueError(selection_policy)
         super().__init__(backend, pol, name="gp_ucb")
