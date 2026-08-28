@@ -110,3 +110,12 @@ One entry per git branch merged into `main`. Format:
 - Manual verification (nitorch-venv, real nitorch install): 4 volumes streamed lazily
   from a 4-D NIfTI, affine (4,4) and voxel-size metadata per volume.
 - Verification: `pytest tests/ -q` → 77 passed, 2 skipped; run_loop smoke OK.
+
+## docs/roadmap-status — 2026-08-28 — implementation status + docs sync
+- `docs/roadmap.md`: implementation-status section mapping every roadmap item to its
+  branch, with deferred items and reasons (BOED, preference search, multi-task GP,
+  TabPFN/CNP meta-training, robust GP, Kalman metric, DKL, high-dim BO, MES, portfolio,
+  drift monitor, cross-subject review).
+- `docs/architecture.md` and `README.md`: refreshed strategy / selection-policy /
+  stopping-rule / review-tooling lists to match `main`.
+- Verification: `pytest tests/ -q` → 77 passed, 2 skipped on `main` after merge.

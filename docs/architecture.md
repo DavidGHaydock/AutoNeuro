@@ -36,12 +36,18 @@ Cognitive Atlas) and **decision records** (`autoNeuro/utils/saving.py`, schema s
 2. `SearchModule.should_stop(X, y, task_space)`: consults the configured stopping rule
    (`none` | `stable_argmax` | `posterior_variance`).
 
-Strategies implemented: `gp_ucb` (sklearn GP, Matern-5/2 + White kernel, kappa schedules log/static/
-linear, selection policies ucb/ei/thompson/bald), `optuna_tpe`, `optuna_nsga2` (multi-objective),
-`random`, `balanced`; BoTorch backends (`SingleTaskGP`, `FixedNoiseGP` heteroscedastic,
-`MultiTaskGP` cross-subject stub) and the `CNPBackend` (meta-training required — see roadmap).
-`legacy.py` is the verbatim reference implementation of the online search module's GP-UCB math, used
-only by the conformance test.
+Strategies implemented: `gp_ucb` (sklearn GP, Matern-5/2 + White kernel, kappa schedules
+log/static/linear, selection policies ucb/ei/thompson/bald/kg), `gp_temporal` (time-aware
+surrogate over block index, A1.4), `gp_fixednoise` (per-observation noise via `y_var`, A2.1),
+`lucb` and `successive_elimination` (empirical bandits, A1.1), `safe` (safety-constrained
+wrapper, A1.5), `optuna_tpe`, `optuna_nsga2` (multi-objective), `random`, `balanced`; BoTorch
+backends (`SingleTaskGP`, `FixedNoiseGP` heteroscedastic, `MultiTaskGP` cross-subject stub) and
+the `CNPBackend` (meta-training required — see roadmap). Stopping rules: `stable_argmax`,
+`posterior_variance`, `posterior_argmax` (fixed-confidence, A4.1). Review tooling:
+`search/calibration.py` (B3, per-decision record), `search/audit.py` (B5, session report),
+`processing/qc.py` (B1/B2, DVARS/FD flags), `volume_sources/nitorch_source.py` (Stage-1 lazy
+loader). `legacy.py` is the verbatim reference implementation of the online search module's
+GP-UCB math, used only by the conformance test.
 
 ## Latency envelope (why the seams work in real time)
 

@@ -30,12 +30,21 @@ Terminology is canonicalised — see `docs/terminology.md` before naming anythin
 ## Key interfaces
 
 - **SearchStrategy** (`search/strategies`): surrogate + selection policy used to select the next
-  task-space point. Implemented: GP-UCB (default), random, balanced, Optuna TPE, Optuna NSGA-II
-  (multi-objective). Surrogate backends: scikit-learn GP, fixed-noise GP (heteroscedastic), BoTorch
-  single-task GP (optional), multi-task GP (stub), conditional neural process (stub).
+  task-space point. Implemented: GP-UCB (default), temporal GP (`gp_temporal`), fixed-noise GP
+  (`gp_fixednoise`, per-observation noise via `y_var`), LUCB and successive elimination
+  (empirical bandits), safety-constrained wrapper (`safe`), random, balanced, Optuna TPE,
+  Optuna NSGA-II (multi-objective). Surrogate backends: scikit-learn GP, fixed-noise GP
+  (heteroscedastic), BoTorch single-task GP (optional), multi-task GP (stub), conditional
+  neural process (stub).
 - **SelectionPolicy** (`search/strategies/policies.py`): UCB, expected improvement, Thompson
-  sampling, information-gain (BALD). (Not "acquisition" — that term is reserved for scanner data.)
-- **StoppingRule** (`search/stopping.py`): `stable_argmax`, `posterior_variance`.
+  sampling, information-gain (BALD), knowledge gradient (KG, one-step lookahead). (Not
+  "acquisition" — that term is reserved for scanner data.)
+- **StoppingRule** (`search/stopping.py`): `stable_argmax`, `posterior_variance`,
+  `posterior_argmax` (fixed-confidence best-task identification).
+- **Review tooling**: `search/calibration.py` (per-decision calibration review),
+  `search/audit.py` (session-end audit report), `processing/qc.py` (DVARS / framewise
+  displacement / block verdicts), `volume_sources/nitorch_source.py` (optional lazy
+  nitorch loader).
 - **Metric** (`processing/metrics`): per-block brain metrics — two-region GLM difference (default;
   direction configurable), generic region-weighted GLM contrast, decoding accuracy, representational
   dissimilarity, behavioural accuracy.
