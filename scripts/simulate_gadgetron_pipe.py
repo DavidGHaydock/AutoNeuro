@@ -74,7 +74,8 @@ def slice_plan(n_slices, order):
 
 class GadgetronPipeSimulator:
     def __init__(self, port, x, y, z, n_volumes, tr=1.0, per_slice=True,
-                 slice_order="normal", dummies=0, k_space=False, value_mode="volume_idx"):
+                 slice_order="normal", dummies=0, k_space=False, value_mode="volume_idx",
+                 config_file=None):
         import ismrmrd  # required to build real ISMRMRD items
         self.ismrmrd = ismrmrd
         self.port = port
@@ -86,8 +87,45 @@ class GadgetronPipeSimulator:
         self.dummies = dummies
         self.k_space = k_space
         self.value_mode = value_mode
+        self.config_file = config_file
 
     # ------------------------------------------------------------------ #
+
+    def run_client_mode(self, config_file=None):
+        """Client role: push reconstructed IMAGES into a Gadgetron server's incoming
+        port (9002), the way the upstream scanner-side recon does. The client sends a
+        CONFIG message (the chain config XML content, as gadgetron_ismrmrd_client
+        does), then the ISMRMRD header, then image messages (mid 1022), then closes.
+        Used to rehearse the production image-forward chain."""
+        sock = self._sock_connect()
+        if config_file is None:
+            config_file = self.config_file
+        if config_file:
+            with open(config_file, "rb") as f:
+                config_payload = f.read()
+        else:
+            config_payload = CONFIG_XML
+        sock.sendall(frame(GADGET_MESSAGE_CONFIG, config_payload))
+        hdr = (HEADER_TEMPLATE % {"x": self.x, "y": self.y, "z": self.z,
+                                  "zmax": self.z - 1, "zcenter": (self.z - 1) // 2}).encode()
+        sock.sendall(frame(GADGET_MESSAGE_HEADER, hdr))
+        plan = slice_plan(self.z, self.slice_order) if self.per_slice else None
+        t0 = time.time()
+        for vi in range(self.n_volumes):
+            if self.per_slice:
+                for sl in plan:
+                    payload = self._make_image(None, vi, sl, self._volume_value(vi, sl))
+                    sock.sendall(struct.pack("<H", GADGET_MESSAGE_ISMRMRD_IMAGE) + payload)
+            else:
+                vol = np.full((self.x, self.y, self.z), 1000.0 * (vi + 1), dtype=np.float32)
+                payload = self._make_volume_image(vol, vi)
+                sock.sendall(struct.pack("<H", GADGET_MESSAGE_ISMRMRD_IMAGE) + payload)
+            time.sleep(self.tr)
+        sock.sendall(struct.pack("<H", GADGET_MESSAGE_CLOSE))
+        time.sleep(0.2)
+        sock.close()
+        print(f"[pipe-client] pushed {self.n_volumes} volume(s) of images into the server "
+              f"over {time.time() - t0:.1f}s")
 
     def _sock_connect(self):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -277,13 +315,22 @@ def main():
                     help="permutation applied by the SOURCE (simulates calibrated slice fix)")
     ap.add_argument("--dummies", type=int, default=0)
     ap.add_argument("--k-space", action="store_true", help="send raw acquisitions (error path)")
+    ap.add_argument("--client-mode", action="store_true",
+                    help="push images INTO a Gadgetron server's incoming port (upstream recon role)")
+    ap.add_argument("--config-file", default=None,
+                    help="chain config XML file whose content is sent to the server in client mode")
     ap.add_argument("--verify", action="store_true", help="run source in-process and assert roundtrip")
     args = ap.parse_args()
     if args.verify:
         sys.exit(verify_roundtrip(args))
-    GadgetronPipeSimulator(args.port, args.x, args.y, args.z, args.n_volumes, tr=args.tr,
-                           per_slice=args.per_slice, slice_order=args.slice_order,
-                           dummies=args.dummies, k_space=args.k_space).run()
+    sim = GadgetronPipeSimulator(args.port, args.x, args.y, args.z, args.n_volumes, tr=args.tr,
+                                 per_slice=args.per_slice, slice_order=args.slice_order,
+                                 dummies=args.dummies, k_space=args.k_space,
+                                 config_file=args.config_file)
+    if args.client_mode:
+        sim.run_client_mode()
+    else:
+        sim.run()
 
 
 if __name__ == "__main__":
