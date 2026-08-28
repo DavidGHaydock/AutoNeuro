@@ -95,3 +95,18 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_audit.py` (structure and consistency with posterior-mean argmax,
   surrogate-free omission, JSON round-trip, high confidence on a clear winner).
 - Verification: `pytest tests/ -q` → 68 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/qc-gate — 2026-08-28 — volume/block QC scoring + nitorch Stage-1 loader (roadmap B1/B2)
+- New `autoNeuro/processing/qc.py`: DVARS (RMS temporal difference), framewise
+  displacement (translations + radius-scaled rotations), `flag_volume` (per-volume
+  review-gate flag) and `block_qc` (per-block accept/reject verdict) — the scoring
+  primitives for the B1 realignment/quality gate and the B2 block-level metric veto.
+- New optional `NitorchVolumeSource` (Stage 1 of the nitorch integration review):
+  lazy 4-D NIfTI replay via `nitorch.io.map` — one volume in RAM at a time, affine and
+  voxel-size metadata per volume; informative ImportError without nitorch; registered
+  in the volume-source registry; `(volume, meta)` protocol unchanged.
+- Tests: `tests/test_qc.py` (DVARS/FD/flag/block verdicts), `tests/test_nitorch_source.py`
+  (array4d path always; NIfTI path skipped without nitorch).
+- Manual verification (nitorch-venv, real nitorch install): 4 volumes streamed lazily
+  from a 4-D NIfTI, affine (4,4) and voxel-size metadata per volume.
+- Verification: `pytest tests/ -q` → 77 passed, 2 skipped; run_loop smoke OK.
