@@ -84,3 +84,14 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_calibration.py` (well-specified pass, drift-induced flag,
   too-small guard, no-surrogate guard, record round-trip).
 - Verification: `pytest tests/ -q` → 64 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/session-audit — 2026-08-28 — session-end audit report (roadmap B5)
+- New `autoNeuro/search/audit.py`: `audit_session(X, y, task_space, strategy)` →
+  per-task visit statistics and mean metrics, posterior-mean map, Monte-Carlo argmax
+  probabilities, identification confidence and top-two gap, plus the calibration
+  review (B3). Self-contained: refits the surrogate on the full history. Works with
+  surrogate-free strategies (posterior section omitted). `write_audit_report` emits
+  `audit_report.json`.
+- Tests: `tests/test_audit.py` (structure and consistency with posterior-mean argmax,
+  surrogate-free omission, JSON round-trip, high confidence on a clear winner).
+- Verification: `pytest tests/ -q` → 68 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
