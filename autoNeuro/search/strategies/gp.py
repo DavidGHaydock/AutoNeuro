@@ -4,6 +4,7 @@ from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import Matern, WhiteKernel, ConstantKernel
 
 from .base import Posterior, SearchStrategy
+from .botorch import FixedNoiseGPBackend
 
 
 def intended_kernel(nu=2.0, len_bounds=(0.1, 1.0), noise_init=0.1, fix_amplitude=True):
@@ -117,4 +118,35 @@ class GPUCBStrategy(SearchStrategy):
         self.kappa0 = kappa0
         self.fix_amplitude = fix_amplitude
         self.random_state = random_state
+        self.selection_policy_name = selection_policy
+
+
+class GPFixedNoiseStrategy(SearchStrategy):
+    """GP-UCB with per-observation noise (heteroscedastic, roadmap A2.1): pass the
+    per-block metric variances (e.g., GLM standard errors squared) via `y_var` when
+    calling `select_next`; the FixedNoiseGP backend turns them into the GP noise
+    (alpha array), so low-precision blocks are down-weighted automatically."""
+
+    name = "gp_fixednoise"
+
+    def __init__(self, kappa_schedule="log", kappa0=50.0, nu=2.0, fix_amplitude=True,
+                 random_state=0, selection_policy="ucb"):
+        backend = FixedNoiseGPBackend(nu=nu, fix_amplitude=fix_amplitude, random_state=random_state)
+        if selection_policy == "ucb":
+            pol = UCBPolicy(schedule=kappa_schedule, kappa0=kappa0)
+        elif selection_policy == "ei":
+            from .policies import EIPolicy
+            pol = EIPolicy()
+        elif selection_policy == "thompson":
+            from .policies import ThompsonPolicy
+            pol = ThompsonPolicy()
+        elif selection_policy == "bald":
+            from .policies import BALDPolicy
+            pol = BALDPolicy()
+        elif selection_policy == "kg":
+            from .policies import KnowledgeGradientPolicy
+            pol = KnowledgeGradientPolicy()
+        else:
+            raise ValueError(selection_policy)
+        super().__init__(backend, pol, name="gp_fixednoise")
         self.selection_policy_name = selection_policy

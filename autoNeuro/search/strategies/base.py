@@ -51,11 +51,11 @@ class SearchStrategy:
                 pass
         return kwargs
 
-    def select_next(self, X, y, task_space, rng=None):
+    def select_next(self, X, y, task_space, rng=None, y_var=None):
         X = np.asarray(X, float)
         y = np.asarray(y, float)
         points = np.asarray(task_space.points, float)
-        self.backend.fit(X, y)
+        self.backend.fit(X, y, y_var)
         post = self.backend.posterior(points)
         acq = self.selection_policy.score(post, step=len(y),
                                           y_best=float(np.max(y)) if len(y) else None,
@@ -65,11 +65,11 @@ class SearchStrategy:
         best = np.where(np.isclose(acq, acq.max()))[0]
         return task_space.points[rng.choice(best)], acq
 
-    def selection(self, X, y, task_space):
+    def selection(self, X, y, task_space, y_var=None):
         X = np.asarray(X, float)
         y = np.asarray(y, float)
         points = np.asarray(task_space.points, float)
-        self.backend.fit(X, y)
+        self.backend.fit(X, y, y_var)
         post = self.backend.posterior(points)
         return self.selection_policy.score(post, step=len(y),
                                            y_best=float(np.max(y)) if len(y) else None,

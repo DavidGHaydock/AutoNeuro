@@ -48,3 +48,15 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_contextual.py` (drift tracking beats vanilla GP on a seeded
   drifting surface, valid selection, determinism, no-drift robustness, state).
 - Verification: `pytest tests/ -q` → 50 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.
+
+## feat/heteroscedastic-wiring — 2026-08-28 — per-observation noise plumbing (roadmap A2.1)
+- `SearchStrategy.select_next/selection` and `SearchModule.select_next_task` now accept
+  an optional `y_var` (per-block metric variances), forwarded to the surrogate's fit;
+  decision records gain an `observation_variances` field.
+- New `GPFixedNoiseStrategy` (`gp_fixednoise`): GP-UCB over the FixedNoiseGP backend
+  (per-sample alpha), so blocks with large GLM standard errors are down-weighted;
+  selection policies ucb/ei/thompson/bald/kg supported.
+- Interface compat: random and Optuna-TPE strategies accept (and ignore) `y_var`.
+- Tests: `tests/test_heteroscedastic.py` (alpha forwarding, posterior reflects
+  observation noise, SearchModule record round-trip, y_var compat across strategies).
+- Verification: `pytest tests/ -q` → 54 passed, 1 skipped; `python -m autoNeuro.run_loop` smoke OK.

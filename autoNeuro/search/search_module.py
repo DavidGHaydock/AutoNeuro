@@ -17,7 +17,7 @@ class SearchModule:
         self._argmax_history = []
         self._posterior_var_history = []
 
-    def select_next_task(self, X, y, task_space, burn_in=False, save_path=None, rng=None):
+    def select_next_task(self, X, y, task_space, burn_in=False, save_path=None, rng=None, y_var=None):
         rng = rng if rng is not None else np.random.default_rng(0)
         if burn_in:
             # burn-in: uniform over unvisited points (simple, deterministic-ish)
@@ -30,10 +30,10 @@ class SearchModule:
             point = task_space.points[i]
             acq = np.zeros(len(task_space.points)); acq[i] = 1.0
         else:
-            point, acq = self.strategy.select_next(X, y, task_space, rng=rng)
+            point, acq = self.strategy.select_next(X, y, task_space, rng=rng, y_var=y_var)
         task_id = task_space.coord_of(point)
         if save_path:
-            record = self._make_record(X, y, task_space, point, task_id, acq, rng)
+            record = self._make_record(X, y, task_space, point, task_id, acq, rng, y_var)
             save_decision_record(record, save_path, block_id=len(X))
         return task_id
 
@@ -61,7 +61,7 @@ class SearchModule:
                         n_decisions=len(y))
         return False
 
-    def _make_record(self, X, y, task_space, point, task_id, acq, rng):
+    def _make_record(self, X, y, task_space, point, task_id, acq, rng, y_var=None):
         backend = getattr(self.strategy, "backend", None)
         post = None
         if backend is not None:
@@ -78,6 +78,7 @@ class SearchModule:
             "posterior_variance": np.asarray(post.variance, float).tolist() if post is not None else None,
             "backend": getattr(backend, "state", lambda: {"backend": None})() if backend is not None else None,
             "selection_policy": getattr(self.strategy, "selection_policy_name", getattr(self.strategy, "name", None)),
+            "observation_variances": np.asarray(y_var, float).tolist() if y_var is not None else None,
             "n_observations": len(y),
             "wall_clock": time.time(),
         }

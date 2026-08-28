@@ -1,6 +1,6 @@
 """SearchStrategy registry ."""
 from .base import SearchStrategy, Posterior
-from .gp import GPUCBStrategy, SklearnGPBackend, kappa_schedule, intended_kernel
+from .gp import GPUCBStrategy, GPFixedNoiseStrategy, SklearnGPBackend, kappa_schedule, intended_kernel
 from .policies import EIPolicy, ThompsonPolicy, BALDPolicy, KnowledgeGradientPolicy
 from .optuna import OptunaTPEStrategy, OptunaNSGA2Strategy
 from .botorch import SingleTaskGPBackend, FixedNoiseGPBackend, MultiTaskGPBackend
@@ -15,6 +15,7 @@ STRATEGY_REGISTRY = {
     "lucb": LUCBStrategy,
     "successive_elimination": SuccessiveEliminationStrategy,
     "gp_temporal": TemporalGPStrategy,
+    "gp_fixednoise": GPFixedNoiseStrategy,
 }
 
 
@@ -33,5 +34,5 @@ def get_strategy(name, **kwargs):
 __all__ = ["SearchStrategy", "Posterior", "GPUCBStrategy", "SklearnGPBackend", "EIPolicy",
            "ThompsonPolicy", "BALDPolicy", "KnowledgeGradientPolicy", "OptunaTPEStrategy", "OptunaNSGA2Strategy",
            "SingleTaskGPBackend", "FixedNoiseGPBackend", "MultiTaskGPBackend", "CNPBackend",
-           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy",
+           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy", "GPFixedNoiseStrategy",
            "get_strategy", "STRATEGY_REGISTRY"]

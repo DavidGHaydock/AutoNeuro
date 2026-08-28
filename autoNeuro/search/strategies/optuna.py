@@ -10,7 +10,7 @@ class OptunaTPEStrategy(SearchStrategy):
         super().__init__(backend=None, selection_policy=None, name="optuna_tpe")  # no surrogate; proposes directly
         self.seed = seed
 
-    def select_next(self, X, y, task_space, rng=None):
+    def select_next(self, X, y, task_space, rng=None, y_var=None):
         import optuna
         grid = np.asarray(task_space.points, float)
         y = np.asarray(y, float)
