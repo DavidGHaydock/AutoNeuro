@@ -5,6 +5,12 @@ This is the canonical AutoNeuro codebase: the modular layer for real-time, close
 interchangeable **search modules** (surrogate model + selection policy), **metric modules**,
 **task spaces**, and **volume sources**, together with the supporting tests.
 
+**Repository & release:** private, mirrored on GitHub (`autoneuro-codebase`) and GitLab. The
+reviewed, manuscript-described implementation is the annotated tag **`paper-state`** — that tag
+is the version the paper reports. The research record (experiments, reviews, manuscript) lives in
+the companion repository `autoneuro-research`. Test suite: **91 passed / 2 skipped** (the skips
+are the optional-dependency tests — BoTorch and nitorch; as of 2026-09-03).
+
 Terminology is canonicalised — see `docs/terminology.md` before naming anything.
 
 ## Package layout
@@ -18,14 +24,22 @@ Terminology is canonicalised — see `docs/terminology.md` before naming anythin
         search_module.py    # SearchModule: strategy + stopping rule orchestration
         legacy.py           # verbatim reference implementation of the online search module (conformance)
         stopping.py         # stopping rules
+        calibration.py      # per-decision calibration review
+        audit.py            # session-end audit report
         strategies/         # strategies (surrogate + selection policy) + policy + surrogate backends
       processing/
         metrics/            # metric registry (GLM contrasts, decoding, RSA, behavioural)
-        volume_sources/     # volume sources (offline, directory-watcher, BIDS replay)
+        qc.py               # per-volume QC (DVARS / framewise displacement / block verdicts)
+        volume_sources/     # volume sources: online Gadgetron, offline NIfTI replay,
+                            # directory-watcher, BIDS replay, optional nitorch lazy loader
       utils/
         saving.py           # backend-agnostic decision records
+    scripts/                # verify_gadgetron.py, pipe simulator, dashboard (M1)
+    extensions/             # optional extension plugins (own feat/* branches):
+                            #   autoneuro-dashboard  — live experimenter dashboard (consumer-only)
+                            #   autoneuro-psychopy    — PsychoPy presentation backend (plan/pipe contract)
     tests/                  # pytest suite
-    docs/                   # terminology, architecture, module guide, roadmap
+    docs/                   # terminology, architecture, module guide, roadmap, plugin specs
 
 ## Key interfaces
 
@@ -41,17 +55,15 @@ Terminology is canonicalised — see `docs/terminology.md` before naming anythin
   "acquisition" — that term is reserved for scanner data.)
 - **StoppingRule** (`search/stopping.py`): `stable_argmax`, `posterior_variance`,
   `posterior_argmax` (fixed-confidence best-task identification).
-- **Review tooling**: `search/calibration.py` (per-decision calibration review),
-  `search/audit.py` (session-end audit report), `processing/qc.py` (DVARS / framewise
-  displacement / block verdicts), `volume_sources/nitorch_source.py` (optional lazy
-  nitorch loader).
 - **Metric** (`processing/metrics`): per-block brain metrics — two-region GLM difference (default;
   direction configurable), generic region-weighted GLM contrast, decoding accuracy, representational
   dissimilarity, behavioural accuracy.
 - **TaskSpace** (`core/task_space.py`): discrete grids, continuous bounded spaces, embeddings of
   high-dimensional task features (PCA/MDS).
-- **VolumeSource** (`processing/volume_sources`): offline NIfTI replay, directory-watcher polling,
-  BIDS/OpenNeuro replay at the scan TR.
+- **VolumeSource** (`processing/volume_sources`): the site-agnostic acquisition seam — online
+  Gadgetron (external-module topology, header-ordered slice assembly), offline NIfTI replay,
+  directory-watcher polling, BIDS/OpenNeuro replay at the scan TR, and the optional lazy nitorch
+  loader.
 
 ## Usage
 
@@ -75,13 +87,16 @@ End-to-end demonstration on synthetic data: `python -m autoNeuro.run_loop`.
 Covers: strategy and policy behaviour; conformance of the refactored GP-UCB search module to the
 verbatim legacy online implementation; metric correctness (direction parameter, equivalence of the
 generic contrast to the default metric); task spaces; task adapters; volume sources; stopping rules;
-and the backend-agnostic decision-record schema.
+the Gadgetron source protocol (mock server speaking the real ISMRMRD framing); and the
+backend-agnostic decision-record schema.
 
 ## Optional dependencies
 
 - `torch`, `botorch`, `gpytorch` enable the BoTorch backends (qUCB/qEI).
 - `optuna` enables the TPE and NSGA-II strategies.
 - `nibabel` is required for NIfTI-based volume sources.
+- `nitorch` enables the lazy nitorch volume source (skipped when absent).
+- `gadgetron`, `ismrmrd` enable the online Gadgetron source (skipped when absent).
 
 ## How to add / remove modules
 
