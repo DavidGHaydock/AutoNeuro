@@ -5,7 +5,7 @@ from typing import Optional, Any, Dict
 
 @dataclass
 class Config:
-    # --- original core fields (defaults) ---
+    # --- default fields ---
     modality: str = "fmri"
     offline_mode: bool = True
     base_dir: str = "."
@@ -20,7 +20,7 @@ class Config:
     use_motion_regression: bool = True
     motion_reg_dof: int = 6
     apply_segmentation: bool = True
-    target_metric: str = "two_regions_glm_diff"
+    target_metric: str = "two_regions_glm_diff"   # two_regions_glm_diff | two_regions_glm_kalman | glm_contrast | decoding_accuracy | rsa_dissimilarity | behavioral_accuracy
     initial_kappa_ucb: float = 50.0
     kappa_adaptation_heuristic: str = "inv_log_decay"
     matern_nu: float = 2.0
@@ -28,8 +28,8 @@ class Config:
     len_scale_bounds: tuple = (0.1, 1.0)
     white_noise_weight: float = 0.1
 
-    # --- new: search strategy ---
-    search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | lucb | successive_elimination | safe | random | balanced | optuna_tpe | optuna_nsga2
+    # --- search strategy ---
+    search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | lucb | successive_elimination | safe | portfolio | random | balanced | optuna_tpe | optuna_nsga2
     strategy_kwargs: Dict[str, Any] = field(default_factory=lambda: {
         "kappa_schedule": "log",      # log | static | linear
         "kappa0": 50.0,

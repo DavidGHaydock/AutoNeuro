@@ -173,3 +173,79 @@ One entry per git branch merged into `main`. Format:
 - `docs/architecture.md` and `README.md`: refreshed strategy / selection-policy /
   stopping-rule / review-tooling lists to match `main`.
 - Verification: `pytest tests/ -q` → 77 passed, 2 skipped on `main` after merge.
+
+## feat/kalman-metric — 2026-11-18 — sequential AR(1)-noise Kalman GLM metric (roadmap A2.4)
+- New `autoNeuro/processing/metrics/kalman_diff.py`: `TwoRegionsGLMKalman`, a
+  state-augmented AR(1)-noise Kalman filter for the block-level two-region contrast.
+  State = GLM betas + current AR(1) innovation; observation `y_t = x_t^T beta + e_t`
+  with `e_t = rho e_{t-1} + eta_t`. `rho` and the innovation variance are estimated
+  per block from the OLS residuals of the history in hand (the same per-block refit
+  cadence as the OLS metric), so the filter is the sequential analogue of AR(1)
+  prewhitening. z-scores come from the Gaussian posterior, which deflates the OLS
+  variance inflation under autocorrelated noise — the mechanism behind the paper's
+  measured 0.62 attenuation.
+- Registered as `two_regions_glm_kalman`; the `region_order` direction parameter
+  mirrors `two_regions_glm_diff`.
+- Tests: `tests/test_kalman_metric.py` — beta recovery under AR(1) noise, variance-
+  inflation deflation vs OLS, white-noise equivalence with OLS, direction mirror,
+  registry.
+- Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
+
+## feat/mes-policy — 2026-11-18 — max-value entropy search policy (roadmap A3.2)
+- New `MESPolicy` in `autoNeuro/search/strategies/policies.py`: max-value entropy
+  search (Wang & Jegelka 2017) on the same surrogate machinery as the knowledge
+  gradient — scores the expected information gain about the posterior maximum via
+  the Gumbel max-value sampler, constrained to exceed the maximum posterior mean
+  (the function maximum cannot fall below the largest mean), which removes the
+  lower-tail numerical pathology of the raw sampler. Reproducible across calls
+  (fixed seed advanced by `step`), accepts the lookahead kwargs for interface
+  compatibility.
+- Exported from `autoNeuro.search.strategies`; tested in `tests/test_policies.py`
+  (variance preference, max preference under tied variances, determinism, step
+  advance, kwarg tolerance).
+- Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
+
+## feat/drift-monitor — 2026-11-18 — stream-level drift / regime-change monitor (roadmap B4)
+- New `autoNeuro/search/drift.py`: `PageHinkley` change detector (both polarities —
+  upward and downward mean shifts) and `DriftMonitor`, the B4 stream-level monitor
+  over the per-block metric stream. Each update returns a verdict
+  (changed / block / mean-before / direction), and flagged regimes accumulate in a
+  record for the session audit (B5). Dependency-free and online; the search module
+  can act on the flag (schedule change or stop) per the roadmap hook.
+- Tests: `tests/test_drift.py` — step-change flagging, parameter validation,
+  regime records, downward drift, detector reset behaviour.
+- Verification: `pytest tests/ -q` → 101 passed, 3 skipped.
+
+## feat/robust-veto — 2026-11-18 — block-level outlier veto (roadmap A2.3, partial)
+- New `autoNeuro/search/robust.py`: `mad_veto` (|y - median| <= k * 1.4826 * MAD),
+  `qc_veto` (drops blocks whose per-volume QC verdict is "reject") and
+  `veto_outliers`, which screens the observation history before the surrogate fit
+  and reports how many blocks were vetoed. Dependency-free; `k` configurable
+  (raise it for small, clean streams). The robust t-likelihood surrogate remains
+  deferred per the roadmap scope note.
+- Tests: `tests/test_robust.py` — gross-outlier removal, clean-stream retention,
+  QC-verdict dropping, combined rules, report contents.
+- Verification: `pytest tests/ -q` → 106 passed, 3 skipped.
+
+## feat/portfolio — 2026-11-18 — GP-Hedge portfolio across the policy family (roadmap A3.3)
+- New `autoNeuro/search/strategies/portfolio.py`: `PortfolioStrategy` hedges across
+  UCB/EI/Thompson/BALD/KG/MES (GP-Hedge, Hoffman et al. 2011). Each block combines the
+  policies' standardised scores with softmax weights; weights update with the
+  full-information reward proxy — the observed metric for the policy whose candidate was
+  selected, the posterior mean at each other policy's candidate. Registered as
+  `portfolio`; `mes` also added as a `selection_policy` option on the GP-UCB and
+  fixed-noise strategies.
+- Tests: `tests/test_portfolio.py` — peak concentration, weight shift toward the
+  exploiting family, reproducibility, empty-policy validation, registration.
+- Verification: `pytest tests/ -q` → 111 passed, 3 skipped.
+
+## feat/cross-subject — 2026-11-18 — cross-subject consistency review (roadmap B6)
+- New `autoNeuro/search/cross_subject.py`: `leave_one_subject_out` — for each
+  subject, fit the sklearn surrogate on every other subject's records and score
+  the held-out subject's per-task means against the transferred prediction
+  (correlation + RMSE per fold, overall summary) — and `run_drift`, the
+  per-run drift summary (trend slope + time correlation) complementing the B4
+  stream monitor. Offline, dependency-free, on the same surrogate the loop runs.
+- Tests: `tests/test_cross_subject.py` — shared-shape recovery, per-fold
+  reporting, drift trend detection.
+- Verification: `pytest tests/ -q` → 114 passed, 3 skipped.
