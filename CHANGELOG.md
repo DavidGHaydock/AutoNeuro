@@ -204,3 +204,14 @@ One entry per git branch merged into `main`. Format:
   (variance preference, max preference under tied variances, determinism, step
   advance, kwarg tolerance).
 - Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
+
+## feat/drift-monitor — 2026-11-18 — stream-level drift / regime-change monitor (roadmap B4)
+- New `autoNeuro/search/drift.py`: `PageHinkley` change detector (both polarities —
+  upward and downward mean shifts) and `DriftMonitor`, the B4 stream-level monitor
+  over the per-block metric stream. Each update returns a verdict
+  (changed / block / mean-before / direction), and flagged regimes accumulate in a
+  record for the session audit (B5). Dependency-free and online; the search module
+  can act on the flag (schedule change or stop) per the roadmap hook.
+- Tests: `tests/test_drift.py` — step-change flagging, parameter validation,
+  regime records, downward drift, detector reset behaviour.
+- Verification: `pytest tests/ -q` → 101 passed, 3 skipped.
