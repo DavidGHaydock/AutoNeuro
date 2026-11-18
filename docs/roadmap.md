@@ -5,7 +5,7 @@ This roadmap lists what the literature offers that has **not** been used for neu
 task selection, mapped onto the seams. Priorities: **P0** = high value, low–moderate effort;
 **P1** = high value, moderate–high effort; **P2** = research-grade.
 
-## Implementation status (2026-08-28)
+## Implementation status (2026-11-18)
 
 Implemented on `main` (one git branch per part; see `CHANGELOG.md`):
 A1.1 (`feat/bai`), A1.4 (`feat/contextual-gp`), A1.5 (`feat/safe-search`),
