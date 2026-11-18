@@ -1,6 +1,6 @@
 import numpy as np
 from autoNeuro.search.strategies.gp import UCBPolicy
-from autoNeuro.search.strategies.policies import EIPolicy, ThompsonPolicy, BALDPolicy, KnowledgeGradientPolicy
+from autoNeuro.search.strategies.policies import EIPolicy, ThompsonPolicy, BALDPolicy, KnowledgeGradientPolicy, MESPolicy
 from autoNeuro.search.strategies.base import Posterior
 
 
@@ -51,3 +51,36 @@ def test_kg_ignores_extra_kwargs_on_other_policies():
     post = Posterior(mean=np.zeros(2), variance=np.ones(2))
     EI = EIPolicy().score(post, obs_variance=np.ones(2), cov=np.eye(2))
     assert np.all(np.isfinite(EI))
+
+def test_mes_prefers_high_variance_when_means_equal():
+    post = Posterior(mean=np.zeros(3), variance=np.array([1.0, 10.0, 100.0]))
+    mes = MESPolicy().score(post)
+    assert np.argmax(mes) == 2
+    assert np.all(mes >= 0) and np.all(np.isfinite(mes))
+
+
+def test_mes_prefers_max_when_variances_equal():
+    post = Posterior(mean=np.array([0.0, 1.0, 2.0]), variance=np.full(3, 0.1))
+    mes = MESPolicy().score(post)
+    assert np.argmax(mes) == 2
+
+
+def test_mes_deterministic():
+    post = Posterior(mean=np.array([0.0, 0.5, 1.0]), variance=np.array([1.0, 0.5, 0.1]))
+    mes1 = MESPolicy().score(post)
+    mes2 = MESPolicy().score(post)
+    assert np.array_equal(mes1, mes2)
+
+
+def test_mes_steps_advance_the_sampler():
+    post = Posterior(mean=np.zeros(4), variance=np.ones(4))
+    s0 = MESPolicy().score(post, step=0)
+    s1 = MESPolicy().score(post, step=1)
+    assert not np.array_equal(s0, s1)
+
+
+def test_mes_ignores_lookahead_kwargs():
+    post = Posterior(mean=np.zeros(2), variance=np.ones(2))
+    mes = MESPolicy().score(post, obs_variance=np.ones(2), cov=np.eye(2))
+    assert np.all(np.isfinite(mes))
+

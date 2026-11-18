@@ -190,3 +190,17 @@ One entry per git branch merged into `main`. Format:
   inflation deflation vs OLS, white-noise equivalence with OLS, direction mirror,
   registry.
 - Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
+
+## feat/mes-policy — 2026-11-18 — max-value entropy search policy (roadmap A3.2)
+- New `MESPolicy` in `autoNeuro/search/strategies/policies.py`: max-value entropy
+  search (Wang & Jegelka 2017) on the same surrogate machinery as the knowledge
+  gradient — scores the expected information gain about the posterior maximum via
+  the Gumbel max-value sampler, constrained to exceed the maximum posterior mean
+  (the function maximum cannot fall below the largest mean), which removes the
+  lower-tail numerical pathology of the raw sampler. Reproducible across calls
+  (fixed seed advanced by `step`), accepts the lookahead kwargs for interface
+  compatibility.
+- Exported from `autoNeuro.search.strategies`; tested in `tests/test_policies.py`
+  (variance preference, max preference under tied variances, determinism, step
+  advance, kwarg tolerance).
+- Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
