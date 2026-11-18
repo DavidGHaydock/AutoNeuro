@@ -173,3 +173,20 @@ One entry per git branch merged into `main`. Format:
 - `docs/architecture.md` and `README.md`: refreshed strategy / selection-policy /
   stopping-rule / review-tooling lists to match `main`.
 - Verification: `pytest tests/ -q` → 77 passed, 2 skipped on `main` after merge.
+
+## feat/kalman-metric — 2026-11-18 — sequential AR(1)-noise Kalman GLM metric (roadmap A2.4)
+- New `autoNeuro/processing/metrics/kalman_diff.py`: `TwoRegionsGLMKalman`, a
+  state-augmented AR(1)-noise Kalman filter for the block-level two-region contrast.
+  State = GLM betas + current AR(1) innovation; observation `y_t = x_t^T beta + e_t`
+  with `e_t = rho e_{t-1} + eta_t`. `rho` and the innovation variance are estimated
+  per block from the OLS residuals of the history in hand (the same per-block refit
+  cadence as the OLS metric), so the filter is the sequential analogue of AR(1)
+  prewhitening. z-scores come from the Gaussian posterior, which deflates the OLS
+  variance inflation under autocorrelated noise — the mechanism behind the paper's
+  measured 0.62 attenuation.
+- Registered as `two_regions_glm_kalman`; the `region_order` direction parameter
+  mirrors `two_regions_glm_diff`.
+- Tests: `tests/test_kalman_metric.py` — beta recovery under AR(1) noise, variance-
+  inflation deflation vs OLS, white-noise equivalence with OLS, direction mirror,
+  registry.
+- Verification: `pytest tests/ -q` → 91 passed, 3 skipped.
