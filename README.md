@@ -51,7 +51,8 @@ Terminology is canonicalised — see `docs/terminology.md` before naming anythin
   (heteroscedastic), BoTorch single-task GP (optional), multi-task GP (stub), conditional
   neural process (stub).
 - **SelectionPolicy** (`search/strategies/policies.py`): UCB, expected improvement, Thompson
-  sampling, information-gain (BALD), knowledge gradient (KG, one-step lookahead). (Not
+  sampling, information-gain (BALD), knowledge gradient (KG, one-step lookahead) and
+  max-value entropy search (MES). (Not
   "acquisition" — that term is reserved for scanner data.)
 - **StoppingRule** (`search/stopping.py`): `stable_argmax`, `posterior_variance`,
   `posterior_argmax` (fixed-confidence best-task identification).
