@@ -8,6 +8,7 @@ from .cnp import CNPBackend
 from .bandit import LUCBStrategy, SuccessiveEliminationStrategy
 from .contextual import TemporalGPStrategy
 from .safe import SafeSearchStrategy
+from .portfolio import PortfolioStrategy, DEFAULT_POLICIES
 
 STRATEGY_REGISTRY = {
     "gp_ucb": GPUCBStrategy,
@@ -18,6 +19,7 @@ STRATEGY_REGISTRY = {
     "gp_temporal": TemporalGPStrategy,
     "gp_fixednoise": GPFixedNoiseStrategy,
     "safe": SafeSearchStrategy,
+    "portfolio": PortfolioStrategy,
 }
 
 
@@ -36,5 +38,5 @@ def get_strategy(name, **kwargs):
 __all__ = ["SearchStrategy", "Posterior", "GPUCBStrategy", "SklearnGPBackend", "EIPolicy",
            "ThompsonPolicy", "BALDPolicy", "KnowledgeGradientPolicy", "MESPolicy", "OptunaTPEStrategy", "OptunaNSGA2Strategy",
            "SingleTaskGPBackend", "FixedNoiseGPBackend", "MultiTaskGPBackend", "CNPBackend",
-           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy", "GPFixedNoiseStrategy", "SafeSearchStrategy",
+           "LUCBStrategy", "SuccessiveEliminationStrategy", "TemporalGPStrategy", "GPFixedNoiseStrategy", "SafeSearchStrategy", "PortfolioStrategy",
            "get_strategy", "STRATEGY_REGISTRY"]
