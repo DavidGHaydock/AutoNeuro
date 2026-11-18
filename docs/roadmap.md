@@ -10,7 +10,7 @@ task selection, mapped onto the seams. Priorities: **P0** = high value, low–mo
 Implemented on `main` (one git branch per part; see `CHANGELOG.md`):
 A1.1 (`feat/bai`), A1.4 (`feat/contextual-gp`), A1.5 (`feat/safe-search`),
 A2.1 (`feat/heteroscedastic-wiring`), A2.4 (`feat/kalman-metric`), A3.1 (`feat/kg-policy`), A3.2 (`feat/mes-policy`), A4.1 (`feat/bai`),
-B4 (`feat/drift-monitor`),
+B4 (`feat/drift-monitor`), A2.3 (`feat/robust-veto`, block-level outlier veto; t-likelihood deferred),
 B1+B2 scoring primitives + nitorch Stage-1 loader (`feat/qc-gate`), B3
 (`feat/calibration-review`), B5 (`feat/session-audit`). Scope notes: A1.1 is delivered
 as one-pull-per-block empirical adaptations of LUCB / successive elimination (not
@@ -24,7 +24,7 @@ Deferred (documented, not implemented): A1.2 BOED (needs loop-protocol work beyo
 selection-policy seam), A1.3 preference-based search (requires a comparison-query protocol
 in the loop), A1.6 multi-task GP (needs a cross-subject corpus; `MultiTaskGPBackend` stub
 exists), A2.2 TabPFN/CNP meta-training (heavy optional dependency + corpus; `CNPBackend`
-stub exists; paper discussion-ready), A2.3 robust GP, A2.5 deep
+stub exists; paper discussion-ready), A2.5 deep
 kernel learning, A2.6 high-dimensional BO, A3.3 portfolio,
 B6 cross-subject consistency review.
 
