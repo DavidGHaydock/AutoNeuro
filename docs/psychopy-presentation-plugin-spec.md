@@ -60,7 +60,10 @@ autoneuro-psychopy/
 Selection: config key `presentation_backend: "pyglet" | "psychopy"` in the
 paper-state config registry — the presentation seam picks the process target
 at startup; default remains `pyglet` (where it exists) so the plugin is
-strictly opt-in.
+strictly opt-in. **HUMAN DECISION 2026-09-03 (Q1): PsychoPy stays an
+OPT-IN extension plugin — it never replaces the default.** Discoverability:
+the plugin is linked from the codebase README + the autoneuro docs/wiki (see
+the forge-publisher docs-hosting proposal, board #55).
 
 ## 4. Design decisions
 
@@ -72,11 +75,15 @@ strictly opt-in.
 3. **Display**: the PsychoPy window opens on the **participant** display
    (`win = visual.Window(screen=<participant-screen>)`); the dashboard stays
    on the experimenter display — never the same screen.
-4. **Responses**: `psychopy.hardware.keyboard.Keyboard` (button boxes via
-   `psychopy.hardware.keyboard`/`iohub` if needed later) — button events flow
-   up the feedback pipe exactly like the Pyglet version's.
-5. **Audio**: `psychopy.sound.Sound` (its own backend) OR keep the existing
-   sounddevice/soundfile path — **open question Q3** (latency vs parity).
+4. **Responses**: `psychopy.hardware.keyboard.Keyboard` — button events flow
+   up the feedback pipe exactly like the Pyglet version's. (iohub only later,
+   and only inside the plugin — see the Q3/Q4 clean-separation decision.)
+5. **Audio**: `psychopy.sound.Sound` — **HUMAN DECISION 2026-09-03 (Q3/Q4):
+   clean separation. When the psychopy backend is selected, PsychoPy drives
+   EVERYTHING (visual, audio, responses via `psychopy.hardware.keyboard`);
+   when it is not selected, nothing PsychoPy is used at all. No hybrid
+   sounddevice fallback; `iohub` is deferred as a future option INSIDE the
+   plugin, never a mixed channel in the main loop.**
 6. **Logging**: every event writes the PsychoPy experiment log (CSV) AND a
    JSONL sidecar with wall-clock + clock timestamps — the dashboard bridge
    tails either.
@@ -125,15 +132,25 @@ The dashboard plugin reads PsychoPy's live state two ways (both optional):
 - **P4 — rehearsal + docs**: swap test on the simulator, timing report, README,
   on-site checklist entries.
 
-## 9. Open questions for the human
+## 9. Resolved decisions (human, 2026-09-03)
 
-- **Q1** Should PsychoPy REPLACE Pyglet as the default presentation backend
-  (config default `psychopy`), or stay opt-in behind `pyglet`?
-- **Q2** PsychoPy version/installation: pin which (2024.x / 2025.x) and on
-  which machine (presentation Mac Mini)?
-- **Q3** Audio: PsychoPy's `sound` vs keep sounddevice/soundfile (parity with
-  scanner-original)?
-- **Q4** Button box: `psychopy.hardware.keyboard` now, iohub later?
-- **Q5** Does the presentation plan schema need extensions (e.g. per-event
-  `jitter`, logging annotations) — decided together with the
-  `scanner-original` diff task.
+- **Q1 — RESOLVED:** PsychoPy stays an **opt-in extension plugin**; the
+  default backend is unchanged. Plugins are linked from the codebase README
+  and the autoneuro docs/wiki (docs-hosting proposal to forge-publisher,
+  board #55).
+- **Q2 — RESOLVED (install target + portability):** installed on the
+  **presentation Mac Mini**, and must work on any machine in theory
+  (portable by design — no machine-specific paths/hardware assumptions in the
+  plugin). **Version pin (owner proposal, pending the install):** pin a
+  recent stable PsychoPy release (e.g. `psychopy==2025.1.*`, re-verified at
+  install time on the Mac Mini) in the plugin's optional-dependency extra.
+- **Q3 — RESOLVED:** clean separation — PsychoPy selected ⇒ PsychoPy drives
+  visual + audio + responses; not selected ⇒ zero PsychoPy usage. No hybrid
+  channels.
+- **Q4 — RESOLVED:** `psychopy.hardware.keyboard` now; `iohub` is a future
+  plugin-internal option only.
+- **Q5 — RESOLVED:** **no schema extensions.** The human's point: per-task
+  configs already carry what differs between tasks; `stim_duration` /
+  `isi_duration` stay the same per experiment. The existing plan dicts
+  (`stim_duration`, `isi_duration`, `duration`, `stimulus_data`) suffice;
+  any future change rides the `scanner-original` diff task.
