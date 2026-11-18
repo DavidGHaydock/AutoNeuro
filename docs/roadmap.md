@@ -9,7 +9,10 @@ task selection, mapped onto the seams. Priorities: **P0** = high value, low–mo
 
 Implemented on `main` (one git branch per part; see `CHANGELOG.md`):
 A1.1 (`feat/bai`), A1.4 (`feat/contextual-gp`), A1.5 (`feat/safe-search`),
-A2.1 (`feat/heteroscedastic-wiring`), A3.1 (`feat/kg-policy`), A4.1 (`feat/bai`),
+A2.1 (`feat/heteroscedastic-wiring`), A2.4 (`feat/kalman-metric`), A3.1 (`feat/kg-policy`), A3.2 (`feat/mes-policy`), A4.1 (`feat/bai`),
+B4 (`feat/drift-monitor`), A2.3 (`feat/robust-veto`, block-level outlier veto; t-likelihood deferred),
+A3.3 (`feat/portfolio`, GP-Hedge across the policy family),
+B6 (`feat/cross-subject`, leave-one-subject-out transfer check + run drift),
 B1+B2 scoring primitives + nitorch Stage-1 loader (`feat/qc-gate`), B3
 (`feat/calibration-review`), B5 (`feat/session-audit`). Scope notes: A1.1 is delivered
 as one-pull-per-block empirical adaptations of LUCB / successive elimination (not
@@ -23,9 +26,9 @@ Deferred (documented, not implemented): A1.2 BOED (needs loop-protocol work beyo
 selection-policy seam), A1.3 preference-based search (requires a comparison-query protocol
 in the loop), A1.6 multi-task GP (needs a cross-subject corpus; `MultiTaskGPBackend` stub
 exists), A2.2 TabPFN/CNP meta-training (heavy optional dependency + corpus; `CNPBackend`
-stub exists; paper discussion-ready), A2.3 robust GP, A2.4 Kalman-filtered metric, A2.5 deep
-kernel learning, A2.6 high-dimensional BO, A3.2 MES (shares KG machinery), A3.3 portfolio,
-B4 drift monitor (related to `gp_temporal`), B6 cross-subject consistency review.
+stub exists; paper discussion-ready), A2.5 deep
+kernel learning, A2.6 high-dimensional BO,
+
 
 
 ## A. Search-module candidates (surrogate models / selection policies / framings)
@@ -46,7 +49,7 @@ B4 drift monitor (related to `gp_temporal`), B6 cross-subject consistency review
 | A2.1 | **hetGP** — heteroscedastic GP with input-dependent noise (Binois et al. 2018) | Proper model for block-length-dependent metric variance; upgrade of the alpha-array / FixedNoiseGP path. Delivered: the fixed-noise path (`y_var` → per-observation noise); hetGP's latent input-dependent noise model deferred. | **P0** |
 | A2.2 | **Meta-learned / in-context surrogates** — CNP/ConvCNP/ANP (Garnelo et al. 2018; Gordon et al. 2020), Transformer Neural Processes for BO (Maraval et al., NeurIPS 2023), **PFNs4BO** (Hollmann et al., ICML 2023), **TabPFN** (Hollmann et al., Nature 2023) | Amortised: one forward pass at decision time; meta-trained on a corpus of response surfaces. `CNPBackend` stub already exists; TabPFN is a drop-in backend. | **P0** for paper discussion; P1 for code |
 | A2.3 | **Robust / heavy-tailed GP** (t-likelihood) + block-level outlier veto | Motion spikes / bad blocks must not skew the posterior. | P1 |
-| A2.4 | **Kalman / state-space online GLM** (Roche et al. 2004) — filtered-metric path | Whitened, smoothed observation stream into the surrogate; reviewer-offered option (a) for the AR(1) point. | P1 |
+| A2.4 | **Kalman / state-space online GLM** (Roche et al. 2004) — filtered-metric path | Whitened, smoothed observation stream into the surrogate; reviewer-offered option (a) for the AR(1) point. Delivered: `TwoRegionsGLMKalman` metric — state-augmented AR(1)-noise Kalman GLM with per-block rho/innovation estimation, slotted into the metric module (the paper's stated seam). | P1 |
 | A2.5 | **Deep kernel learning** (Wilson et al. 2016) + embedding kernels | GPs on learned stimulus features for `embedded` task spaces. | P1/P2 |
 | A2.6 | **High-dimensional BO** — TuRBO (Eriksson et al. 2019), SAASBO (Eriksson & Jankowiak 2021), REMBO/ALEBO, additive GPs | Regime-appropriate strategies for large/continuous spaces; document a strategy-per-regime table. | P2 (document now) |
 

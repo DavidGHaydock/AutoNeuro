@@ -87,3 +87,43 @@ class KnowledgeGradientPolicy:
                 gain[k] = max(mu_new.max() - best, 0.0)
             kg[i] = float(np.dot(weights, gain))
         return kg
+
+class MESPolicy:
+    """Max-value entropy search (Wang & Jegelka 2017): the expected information gain about
+    the maximum of the posterior from one observation at each candidate task, using the
+    Gumbel-sampler approximation of the max-value distribution.
+
+    Shares the surrogate machinery of the knowledge-gradient policy but scores the entropy
+    of the maximum directly:
+
+        alpha(x) ~= mean_k[ gamma_k(x) phi(gamma_k(x)) / (2 Phi(gamma_k(x))) - log Phi(gamma_k(x)) ],
+
+    with gamma_k(x) = (g_k - mu(x)) / sd(x) and g_k drawn from the Gumbel max-value
+    distribution (location = max posterior mean, scale = max posterior sd), constrained to
+    exceed the maximum posterior mean (the function maximum cannot fall below the largest
+    mean). Reproducible: the sampler uses a fixed seed advanced by `step`.
+    """
+
+    def __init__(self, n_samples=10, seed=0, gamma_clip=10.0):
+        self.n_samples = n_samples
+        self.seed = seed
+        self.gamma_clip = gamma_clip
+
+    def score(self, posterior, step=0, y_best=None, y=None, **kwargs):
+        from scipy.stats import norm
+        mu = np.asarray(posterior.mean, float)
+        sd = np.sqrt(np.clip(np.asarray(posterior.variance, float), 0, None))
+        if np.all(sd <= 0):
+            return mu
+        rng = np.random.default_rng(self.seed + step)
+        loc, scale = float(mu.max()), float(sd.max())
+        g = loc + np.maximum(rng.gumbel(0.0, scale, size=self.n_samples), 0.0)
+        score = np.zeros_like(mu)
+        for gk in g:
+            gamma = np.clip((gk - mu) / np.maximum(sd, 1e-12), -self.gamma_clip, self.gamma_clip)
+            phi = norm.pdf(gamma)
+            Phi = np.clip(norm.cdf(gamma), 1e-300, None)
+            term = 0.5 * gamma * phi / Phi - np.log(Phi)
+            score += np.clip(term, 0.0, None)
+        return score / self.n_samples
+
