@@ -5,7 +5,7 @@ from typing import Optional, Any, Dict
 
 @dataclass
 class Config:
-    # --- original core fields (defaults) ---
+    # --- default fields ---
     modality: str = "fmri"
     offline_mode: bool = True
     base_dir: str = "."
@@ -28,7 +28,7 @@ class Config:
     len_scale_bounds: tuple = (0.1, 1.0)
     white_noise_weight: float = 0.1
 
-    # --- new: search strategy ---
+    # --- search strategy ---
     search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | lucb | successive_elimination | safe | random | balanced | optuna_tpe | optuna_nsga2
     strategy_kwargs: Dict[str, Any] = field(default_factory=lambda: {
         "kappa_schedule": "log",      # log | static | linear
