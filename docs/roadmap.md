@@ -53,6 +53,20 @@ kernel learning, A2.6 high-dimensional BO,
 | A2.5 | **Deep kernel learning** (Wilson et al. 2016) + embedding kernels | GPs on learned stimulus features for `embedded` task spaces. | P1/P2 |
 | A2.6 | **High-dimensional BO** — TuRBO (Eriksson et al. 2019), SAASBO (Eriksson & Jankowiak 2021), REMBO/ALEBO, additive GPs | Regime-appropriate strategies for large/continuous spaces; document a strategy-per-regime table. | P2 (document now) |
 
+### Strategy-per-regime table (A2.6, documented)
+
+| Regime | Recommended (delivered) | Notes |
+|---|---|---|
+| Small discrete space, fixed session budget (the paper's design) | `gp_ucb` (UCB with log-decay kappa), `lucb` / `successive_elimination` | The session is best-arm identification; BAI policies give principled fixed-budget guarantees. |
+| Expected drift within a session (habituation, fatigue) | `gp_temporal` | Block index as an input dimension; pair with the B4 drift monitor to switch schedules on regime change. |
+| Policy mis-specification risk (mixed regimes) | `portfolio` (GP-Hedge) | Hedges across UCB/EI/Thompson/BALD/KG/MES; robust when no single policy dominates. |
+| Metric variance scales with block length / QC flags | `gp_fixednoise` + `feat/robust-veto` veto | Heteroscedastic noise path (A2.1) plus the MAD/QC block veto (A2.3). |
+| Constrained spaces (participant safety, comfort) | `safe` | P(safe) >= threshold wrapper with a required `safety_fn`. |
+| Larger or multi-objective spaces | `optuna_tpe` / `optuna_nsga2` | External-library adapters at the same seam. |
+| High-dimensional / continuous spaces (future) | TuRBO, SAASBO, REMBO/ALEBO | Not implemented; documented here as the regime-appropriate directions (need torch/botorch). |
+| Sequential AR(1)-noise metric stream | `two_regions_glm_kalman` | Kalman metric (A2.4) deflates OLS variance inflation under autocorrelation. |
+| Cross-subject transfer questions | B6 LSO review (`search/cross_subject.py`) | Offline leave-one-subject-out transfer check before a multi-subject design. |
+
 ### A3. Selection-policy level
 | # | Candidate | What it is | Priority |
 |---|---|---|---|

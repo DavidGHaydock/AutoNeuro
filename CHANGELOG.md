@@ -249,3 +249,15 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_cross_subject.py` — shared-shape recovery, per-fold
   reporting, drift trend detection.
 - Verification: `pytest tests/ -q` → 114 passed, 3 skipped.
+
+## docs — 2026-11-18 — strategy-per-regime table (A2.6, documented) + plugin merges
+- `docs/roadmap.md`: A2.6 strategy-per-regime table mapping each experiment
+  regime to the delivered strategy (BAI policies, temporal GP, portfolio, safe
+  search, Optuna adapters, Kalman metric, LSO review) with the high-dim
+  directions (TuRBO/SAASBO/REMBO) documented as future work.
+- Merged the two extension-plugin branches to `main`: `autoneuro-psychopy`
+  (P2 complete — full backend, process wrapper, CSV/JSONL logging, parity
+  tests) and `autoneuro-dashboard` (P1 skeleton — tailer + state; the P2 web
+  UI is queued on the spec's open questions Q1-Q4 for the human).
+- Verification: `pytest tests/ extensions/autoneuro-psychopy/tests/ -q` →
+  120 passed, 3 skipped.
