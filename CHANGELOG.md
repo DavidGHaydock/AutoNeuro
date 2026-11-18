@@ -215,3 +215,14 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_drift.py` — step-change flagging, parameter validation,
   regime records, downward drift, detector reset behaviour.
 - Verification: `pytest tests/ -q` → 101 passed, 3 skipped.
+
+## feat/robust-veto — 2026-11-18 — block-level outlier veto (roadmap A2.3, partial)
+- New `autoNeuro/search/robust.py`: `mad_veto` (|y - median| <= k * 1.4826 * MAD),
+  `qc_veto` (drops blocks whose per-volume QC verdict is "reject") and
+  `veto_outliers`, which screens the observation history before the surrogate fit
+  and reports how many blocks were vetoed. Dependency-free; `k` configurable
+  (raise it for small, clean streams). The robust t-likelihood surrogate remains
+  deferred per the roadmap scope note.
+- Tests: `tests/test_robust.py` — gross-outlier removal, clean-stream retention,
+  QC-verdict dropping, combined rules, report contents.
+- Verification: `pytest tests/ -q` → 106 passed, 3 skipped.
