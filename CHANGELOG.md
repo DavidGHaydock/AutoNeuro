@@ -238,3 +238,14 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_portfolio.py` — peak concentration, weight shift toward the
   exploiting family, reproducibility, empty-policy validation, registration.
 - Verification: `pytest tests/ -q` → 111 passed, 3 skipped.
+
+## feat/cross-subject — 2026-11-18 — cross-subject consistency review (roadmap B6)
+- New `autoNeuro/search/cross_subject.py`: `leave_one_subject_out` — for each
+  subject, fit the sklearn surrogate on every other subject's records and score
+  the held-out subject's per-task means against the transferred prediction
+  (correlation + RMSE per fold, overall summary) — and `run_drift`, the
+  per-run drift summary (trend slope + time correlation) complementing the B4
+  stream monitor. Offline, dependency-free, on the same surrogate the loop runs.
+- Tests: `tests/test_cross_subject.py` — shared-shape recovery, per-fold
+  reporting, drift trend detection.
+- Verification: `pytest tests/ -q` → 114 passed, 3 skipped.
