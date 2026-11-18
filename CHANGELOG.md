@@ -226,3 +226,15 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_robust.py` — gross-outlier removal, clean-stream retention,
   QC-verdict dropping, combined rules, report contents.
 - Verification: `pytest tests/ -q` → 106 passed, 3 skipped.
+
+## feat/portfolio — 2026-11-18 — GP-Hedge portfolio across the policy family (roadmap A3.3)
+- New `autoNeuro/search/strategies/portfolio.py`: `PortfolioStrategy` hedges across
+  UCB/EI/Thompson/BALD/KG/MES (GP-Hedge, Hoffman et al. 2011). Each block combines the
+  policies' standardised scores with softmax weights; weights update with the
+  full-information reward proxy — the observed metric for the policy whose candidate was
+  selected, the posterior mean at each other policy's candidate. Registered as
+  `portfolio`; `mes` also added as a `selection_policy` option on the GP-UCB and
+  fixed-noise strategies.
+- Tests: `tests/test_portfolio.py` — peak concentration, weight shift toward the
+  exploiting family, reproducibility, empty-policy validation, registration.
+- Verification: `pytest tests/ -q` → 111 passed, 3 skipped.

@@ -111,6 +111,9 @@ class GPUCBStrategy(SearchStrategy):
         elif selection_policy == "kg":
             from .policies import KnowledgeGradientPolicy
             pol = KnowledgeGradientPolicy()
+        elif selection_policy == "mes":
+            from .policies import MESPolicy
+            pol = MESPolicy()
         else:
             raise ValueError(selection_policy)
         super().__init__(backend, pol, name="gp_ucb")
@@ -146,6 +149,9 @@ class GPFixedNoiseStrategy(SearchStrategy):
         elif selection_policy == "kg":
             from .policies import KnowledgeGradientPolicy
             pol = KnowledgeGradientPolicy()
+        elif selection_policy == "mes":
+            from .policies import MESPolicy
+            pol = MESPolicy()
         else:
             raise ValueError(selection_policy)
         super().__init__(backend, pol, name="gp_fixednoise")
