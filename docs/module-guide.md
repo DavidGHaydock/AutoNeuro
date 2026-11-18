@@ -23,6 +23,8 @@ Removing one is: **unregister it (and remove its config default if it is the def
    ```
 
 2. Register in `search/strategies/__init__.py`: add to `STRATEGY_REGISTRY` (and `__all__`).
+
+Delivered registry entries (current): strategies `gp_ucb` (policies ucb/ei/thompson/bald/kg/mes), `gp_temporal`, `gp_fixednoise`, `portfolio`, `lucb`, `successive_elimination`, `safe`, `optuna_tpe`, `optuna_nsga2`, `random`, `balanced`; metrics `two_regions_glm_diff`, `two_regions_glm_kalman` (A2.4), `glm_contrast`, `decoding_accuracy`, `rsa_dissimilarity`, `behavioral_accuracy`; stream tooling `search/drift.py` (B4), `search/robust.py` (A2.3 veto), `search/cross_subject.py` (B6).
 3. Select via config: `Config(search_strategy="my_strategy", strategy_kwargs={...})`.
 4. Add a test in `tests/test_strategies.py` (mirror `test_gp_ucb_finds_optimum`).
 
