@@ -165,6 +165,20 @@ def fit_gp(X, y, *, len_scale_init, len_scale_bounds, matern_nu, white_noise, ra
             raise ValueError(f"{len(nv)} noise variances for {len(y)} observations")
         gpr = GaussianProcessRegressor(kernel=matern, alpha=nv, random_state=random_state, normalize_y=False)
     gpr.fit(X, y_normed)
+    # the paper's warning: a learned length scale sitting on its bounds is
+    # indicative of potential over- or under-fitting
+    try:
+        ls = np.atleast_1d(matern.length_scale)
+        lo, hi = float(len_scale_bounds[0]), float(len_scale_bounds[1])
+        eps = 0.01 * (hi - lo)
+        if np.any(ls <= lo + eps) or np.any(ls >= hi - eps):
+            import warnings
+            warnings.warn(
+                f"learned GP length scale {np.round(ls, 3)} reached its configured "
+                f"bounds [{lo}, {hi}], indicative of potential over-fitting or "
+                "under-fitting; consider widening the bounds.", UserWarning)
+    except Exception:
+        pass
     return gpr, y_normed
 
 

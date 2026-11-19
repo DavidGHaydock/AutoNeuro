@@ -463,3 +463,65 @@ class MetricsCalculator:
         except Exception as e:
             self.error_handler.handle_error(e, "metric statistics calculation")
             return {}
+
+
+@register_metric
+class TwoRegionsGLMKalman(Metric):
+    """The paper's sequential estimator (Roche-style): a state-augmented
+    AR(1)-noise Kalman filter for the block-level two-region contrast, with
+    rho and the innovation variance estimated from the OLS residuals of the
+    history in hand. z-scores come from the Gaussian posterior, deflating the
+    OLS variance inflation under autocorrelated noise."""
+
+    name = "two_regions_glm_kalman"
+    summary = "Two-region contrast via a sequential AR(1)-noise Kalman GLM."
+    param_choices = {"region_order": ["cminusf", "fminusc"]}
+    requires_regions = (2, None)
+
+    def __init__(self, region_order="cminusf", rho_bounds=(-0.99, 0.99), **params):
+        super().__init__(region_order=region_order, **params)
+        self.region_order = region_order
+        self.rho_bounds = tuple(rho_bounds)
+
+    def compute(self, data, design_matrix, n_blocks, save_path=None, block_ids=None):
+        import warnings
+        import numpy as np
+        X = np.asarray(design_matrix, float)
+        data = np.asarray(data, float)
+        if data.shape[1] < 2:
+            raise ValueError("requires >= 2 regions")
+        ra, rb = ((data[:, 0], data[:, 1]) if self.region_order == "cminusf"
+                  else (data[:, 1], data[:, 0]))
+        metrics = np.zeros(n_blocks)
+        for region, sign in ((ra, -1.0), (rb, 1.0)):
+            betas, *_ = np.linalg.lstsq(X, region, rcond=None)
+            resid = region - X @ betas
+            rho = self._ar1_rho(resid)
+            eta = resid[1:] - rho * resid[:-1]
+            s2 = max(float(np.var(eta, ddof=1)) if len(eta) > 2 else 1.0, 1e-9)
+            p = X.shape[1]
+            F = np.zeros((p + 1, p + 1)); F[:p, :p] = np.eye(p); F[p, p] = rho
+            Q = np.zeros((p + 1, p + 1)); Q[p, p] = s2
+            s = np.zeros(p + 1); s[:p] = betas; s[p] = resid[0] if len(resid) else 0.0
+            P = np.eye(p + 1)
+            for t in range(len(region)):
+                H = np.zeros(p + 1); H[:p] = X[t]; H[p] = 1.0
+                sp = F @ s
+                Pp = F @ P @ F.T + Q
+                zt = region[t] - H @ sp
+                S = float(H @ Pp @ H + 1e-10)
+                K = Pp @ H / S
+                s = sp + K * zt
+                P = (np.eye(p + 1) - np.outer(K, H)) @ Pp
+            se = np.sqrt(np.clip(np.diag(P)[:n_blocks], 1e-12, None))
+            metrics += sign * (s[:n_blocks] / se)
+        return metrics
+
+    def _ar1_rho(self, resid):
+        if len(resid) < 4:
+            return 0.0
+        r = resid - resid.mean()
+        denom = float(np.dot(r[:-1], r[:-1]))
+        if denom < 1e-12:
+            return 0.0
+        return float(np.clip(np.dot(r[:-1], r[1:]) / denom, *self.rho_bounds))
