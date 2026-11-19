@@ -318,3 +318,14 @@ One entry per git branch merged into `main`. Format:
   on-best fraction, replay environment, seed reproducibility, record schema,
   input validation.
 - Verification: `pytest tests/ -q` → 134 passed, 3 skipped.
+
+## feat/presentation-seam — 2026-11-19 — presentation module in paper-state
+- Closes the "no presentation module" gap: `autoNeuro/presentation/` carries
+  the plan schema (the reference event dicts), the default headless
+  `PresentationExecutor` (status events per the main-loop contract) and
+  `run_presentation_manager_process` with the reference cmd/status pipe
+  contract. The Pyglet rendering implementation remains scanner-original; the
+  full PsychoPy backend is the `autoneuro-psychopy` plugin (P2).
+- Tests: `tests/test_presentation_seam.py` — plan parity, event validation,
+  process contract.
+- Verification: `pytest tests/ -q` → 137 passed, 3 skipped.
