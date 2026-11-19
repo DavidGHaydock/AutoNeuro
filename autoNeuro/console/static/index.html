@@ -156,7 +156,7 @@
         <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
         <span class="f" id="mon-replay-row3"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
         <span class="f" id="mon-replay-row4"><span class="k">seed</span><input id="rp-seed" class="v w" value="0"></span>
-        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn">Replay ▶</button></span>
+        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn" title="compute the whole episode instantly (every block), then play or scrub it with the transport below">⚡ Compute episode</button></span>
         <span class="f right" id="mon-replay-row6"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the current episode as the baseline for the next comparison">🔒 baseline</button></span>
         <span class="right dim small" id="mon-note"></span>
       </div>
@@ -170,6 +170,7 @@
         </div>
       </section>
       <section class="panel" id="mon-transport">
+        <div class="hd">transport <span class="r dim small">move through the computed blocks · scrub · step · play</span></div>
         <div class="bd actions">
           <button class="btn" id="rp-step-back">|◀</button>
           <button class="btn big" id="rp-play">▶</button>

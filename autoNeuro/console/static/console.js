@@ -1172,7 +1172,9 @@ function renderTransport() {
   const n = monNBlocks(), replay = S.mon.mode === "replay";
   const sl = $("#rp-slider"); sl.max = Math.max(1, n); sl.value = monIndex(); sl.disabled = !n;
   const following = S.mon.index === null || S.mon.index >= n;
-  $("#rp-pos").textContent = n ? `block ${monIndex()}/${n}` + (replay ? "" : (following ? " · following" : " · scrubbed")) : "no data";
+  $("#rp-pos").textContent = !n ? (replay ? "no episode computed" : "no data")
+    : replay ? `episode · block ${monIndex()}/${n}`
+    : `block ${monIndex()}/${n}` + (following ? " · following" : " · scrubbed");
   $("#rp-play").textContent = S.replay.playing ? "⏸" : "▶";
   $("#rp-play").style.display = replay ? "" : "none";
   $("#rp-step-back").style.display = replay ? "" : "none";
@@ -1288,6 +1290,7 @@ async function runReplay() {
     if (!S.replay.lock) S.replay.baseline = null;
     S.replay.seq = r; S.mon.index = r.n_blocks;
     stopReplayPlaying();
+    $("#mon-note").textContent = `${r.n_blocks} blocks computed · transport below: ▶ plays, slider scrubs, |◀ ▶| steps`;
     renderTransport(); renderMonitorCharts(null);
   } catch (e) { $("#mon-note").textContent = e.message; }
 }
