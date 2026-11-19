@@ -274,10 +274,19 @@ class Console:
                             decisions[int(m.group(1))] = json.load(fh)
                     except Exception:
                         pass
+            agent_params = None
+            if (root / "run_config.yaml").exists():
+                try:
+                    _rc = yaml.safe_load(open(root / "run_config.yaml")) or {}
+                    agent_params = (_rc.get("agent") or {}).get("params")
+                except Exception:
+                    agent_params = None
             normalised = {}
             for B, d in decisions.items():
                 try:
-                    normalised[int(B)] = normalise_decision(int(B), d)
+                    n = normalise_decision(int(B), d)
+                    n["health"] = decision_health(n, agent_params)
+                    normalised[int(B)] = n
                 except Exception:
                     pass
             if dkey is not None:
@@ -436,6 +445,7 @@ class Console:
             if st is not None:
                 norm = normalise_decision(int(row["block"]) + 1,
                                           {"agent_state": st, "optimum": {"discrete_task_id": task_id}})
+                norm["health"] = decision_health(norm, params)
             blocks_out.append({"block": int(row["block"]) + 1, "task": task_id,
                                "value": float(row["reward"]),
                                "kind": "burn-in" if st is None else "agent",
@@ -701,6 +711,43 @@ def _clean(xs):
     for x in np.asarray(xs, dtype=float).reshape(-1):
         out.append(None if not np.isfinite(x) else float(x))
     return out
+
+
+def decision_health(norm: dict, params: dict | None = None) -> dict:
+    """Degeneracy flags for one decision record — the paper's posterior checks, live.
+
+    Surfaces (never suppresses) the fits the paper diagnosed post-hoc: the length
+    scale sitting on its configured bounds, the white-noise term at/near its
+    maximal value (Supp Fig 2's regime), a collapsed posterior sigma, and a flat
+    posterior mean. Purely observational: computed in the console from the
+    decision record, zero pipeline cost.
+    """
+    flags, level = [], "ok"
+    ls = norm.get("length_scale")
+    bounds = None
+    if params:
+        b = params.get("len_scale_bounds")
+        if isinstance(b, (list, tuple)) and len(b) == 2:
+            bounds = (float(b[0]), float(b[1]))
+    if ls is not None and bounds:
+        lo, hi = bounds
+        eps = 0.01 * (hi - lo)
+        if ls <= lo + eps or ls >= hi - eps:
+            flags.append(f"length scale {ls:.3f} at its bounds {bounds}")
+    noise = norm.get("noise_level")
+    if noise is not None and noise >= 0.8:
+        flags.append(f"noise level {noise:.2f} dominant (the paper's maximal-noise regime)")
+    sigma = [s for s in (norm.get("sigma") or []) if s is not None]
+    if len(sigma) >= 2 and float(np.mean(sigma)) < 0.05:
+        flags.append("posterior sigma collapsed (overconfident fit)")
+    mu = [m for m in (norm.get("mu") or []) if m is not None]
+    if len(mu) >= 2 and max(mu) - min(mu) < 1e-6:
+        flags.append("posterior mean flat across the space")
+    if len(flags) >= 2:
+        level = "degenerate"
+    elif flags:
+        level = "watch"
+    return {"level": level, "flags": flags}
 
 
 def normalise_decision(block: int, d: dict) -> dict:

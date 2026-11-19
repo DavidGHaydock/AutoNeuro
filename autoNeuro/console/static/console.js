@@ -800,12 +800,15 @@ function drawTaskChart(r, sp, o = {}) {
   const W = 560, H = 12 + (rows + baseRows) * (h + 18) + 2, bi = runBurnIn(r);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
   const flaggedSet = new Set(r.motion_blocks ? r.motion_blocks.blocks.filter(x => x.flagged).map(x => x.block) : []);
+  const healths = o.flags || r.healths || null;
   r.sequence.forEach((t, i) => {
     const row = Math.floor(i / per), c = i % per, x = 22 + c * (w + gap), y = 12 + row * (h + 18);
     const g = svgEl("g"); g.append(svgEl("title", {}, `${i + 1} · ${t}`));
     g.append(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: i < bi ? "var(--line-2)" : colOf(t, sp) }));
     if (useGlyphs(sp)) { const k = sp.tasks.findIndex(z => z.task === t); if (k >= 0) glyphMark(g, GLYPHS[k % GLYPHS.length], x + w / 2, y + h / 2, 3, i < bi ? "var(--ink-3)" : "var(--bg)"); }
     if (flaggedSet.has(i + 1)) g.append(svgEl("line", { x1: x + 3, x2: x + w - 3, y1: y + h - 4, y2: y + 4, stroke: "var(--ink)", "stroke-width": 1.5 }));
+    if (healths && healths[i] === "degenerate") { g.append(svgEl("circle", { cx: x + w / 2, cy: y + h / 2, r: 4, fill: "none", stroke: "#c0392b", "stroke-width": 1.6 })); g.append(svgEl("title", {}, `${i + 1} · ${t} · degenerate fit`)); }
+    else if (healths && healths[i] === "watch") { g.append(svgEl("circle", { cx: x + w / 2, cy: y + h / 2, r: 4, fill: "none", stroke: "#b7791f", "stroke-width": 1.6 })); g.append(svgEl("title", {}, `${i + 1} · ${t} · fit watch`)); }
     if ((i + 1) % 5 === 0 || i === 0) g.append(text(x + w / 2, y + h + 12, String(i + 1), { "text-anchor": "middle" }));
     svg.append(g);
   });
@@ -823,7 +826,7 @@ function drawTaskChart(r, sp, o = {}) {
   note.textContent = "colour = position on " + (sp ? sp.dimensions[0] : "axis 1") + (base ? " · dashed band = baseline episode" : "");
   if (sp && sp.tasks.length <= MAX_GLYPHS) for (const t of [...sp.tasks].sort((a, b) => a.at[0] - b.at[0])) ft.append(el("span", {}, glyphIcon(t.task, sp), t.task));
   if (!sp || sp.tasks.length > MAX_GLYPHS) { const lo = sp ? Math.min(...sp.tasks.map(t => t.at[0])) : -1, hi = sp ? Math.max(...sp.tasks.map(t => t.at[0])) : 1; ft.append(el("span", {}, `${fmt(lo, 1)}`, el("span", { class: "cbar" }), `${fmt(hi, 1)} · hover a block for its id`)); }
-  ft.append(el("span", { class: "dim", text: "grey = burn-in · struck = motion" }));
+  ft.append(el("span", { class: "dim", text: "grey = burn-in · struck = motion · ring = fit watch/degenerate" }));
 }
 
 // metric per block
@@ -959,6 +962,13 @@ function renderDecision(r, o = {}) {
     const i = ids.indexOf(L0.next);
     box.append(` · ${acqName || "acquisition"} ${i >= 0 && L0.acq[i] !== null ? L0.acq[i].toFixed(3) : "—"}` + (i >= 0 && L0.mu ? ` · μ ${signed(L0.mu[i])}` + (L0.sigma ? ` σ ${(+L0.sigma[i]).toFixed(2)}` : "") : ""));
     if (L0.length_scale) box.append(` · length scale ${(+L0.length_scale).toFixed(2)}`); if (L0.noise_level) box.append(` · noise ${(+L0.noise_level).toFixed(2)}`);
+  }
+  if (L0.health && L0.health.level !== "ok") {
+    const col = L0.health.level === "degenerate" ? "#c0392b" : "#b7791f";
+    const h = el("span", { class: "strong", style: { color: col, "margin-left": "8px" },
+                           text: `⚠ fit ${L0.health.level}` });
+    h.title = (L0.health.flags || []).join(" · ");
+    box.append(h);
   }
 }
 function drawTiming(r) {
@@ -1112,7 +1122,8 @@ function livePayload(r, B) {
   for (let i = 0; i < B; i++) { const t = sequence[i]; agg[t] = agg[t] || { n: 0, sum: 0 }; agg[t].n++; agg[t].sum += metrics[i] || 0; }
   const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
   const dec = (r.decisions || {})[B];
-  return { sequence, metrics, by_task, space: r.space || S.space, latest: dec || null,
+  const healths = sequence.map((t, i) => { const d = (r.decisions || {})[i + 1]; return d && d.health ? d.health.level : null; });
+  return { sequence, metrics, by_task, space: r.space || S.space, latest: dec || null, healths,
            run_config: r.run_config, motion: r.motion, motion_blocks: r.motion_blocks,
            responses: r.responses, timing: r.timing, n_volumes: r.n_volumes,
            running: r.running, started: r.started, block_seconds: r.block_seconds };
@@ -1126,7 +1137,8 @@ function replayPayload(B) {
   const agg = {}; bl.forEach(b => { agg[b.task] = agg[b.task] || { n: 0, sum: 0 }; agg[b.task].n++; agg[b.task].sum += b.value; });
   const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
   const last = seq.blocks[B - 1];
-  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null,
+  const healths = bl.map(b => (b.state && b.state.health ? b.state.health.level : null));
+  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null, healths,
            run_config: { agent: seq.agent, metric: { name: "recorded (replay)" }, burn_in: seq.burn_in || [],
                          total_task_blocks: seq.n_blocks, tr: 1, n_dummy_seconds: 0 },
            motion: [], motion_blocks: null, responses: null, timing: [], n_volumes: B,

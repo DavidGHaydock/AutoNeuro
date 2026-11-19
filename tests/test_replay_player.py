@@ -176,3 +176,51 @@ def test_results_decision_cache_serves_repeated_reads(monkeypatch, tmp_path):
     assert r1["decisions"][2]["next"] == "b"
     assert r2["decisions"][2]["next"] == "b"
     monkeypatch.setattr(cs, "normalise_decision", orig)
+
+
+# ---------------------------------------------------------------- fit health (degeneracy indicators)
+from console.server import decision_health  # noqa: E402
+
+
+def test_health_ok_for_healthy_fit():
+    h = decision_health({"kind": "gp", "length_scale": 0.5, "noise_level": 0.1,
+                         "mu": [0.0, 0.5, 1.0], "sigma": [0.4, 0.4, 0.4]},
+                        {"len_scale_bounds": [0.1, 1.0]})
+    assert h["level"] == "ok" and not h["flags"]
+
+
+def test_health_flags_length_scale_at_bound():
+    h = decision_health({"kind": "gp", "length_scale": 0.1, "noise_level": 0.1,
+                         "mu": [0.0, 0.5, 1.0], "sigma": [0.4, 0.4, 0.4]},
+                        {"len_scale_bounds": [0.1, 1.0]})
+    assert h["level"] == "watch"
+    assert any("at its bounds" in f for f in h["flags"])
+
+
+def test_health_flags_noise_dominance():
+    h = decision_health({"kind": "gp", "length_scale": 0.5, "noise_level": 0.95,
+                         "mu": [0.0, 0.5, 1.0], "sigma": [0.4, 0.4, 0.4]}, None)
+    assert any("noise level" in f for f in h["flags"])
+
+
+def test_health_degenerate_when_multiple_flags():
+    h = decision_health({"kind": "gp", "length_scale": 0.1, "noise_level": 0.999,
+                         "mu": [0.0, 0.5, 1.0], "sigma": [0.4, 0.4, 0.4]},
+                        {"len_scale_bounds": [0.1, 1.0]})
+    assert h["level"] == "degenerate"
+
+
+def test_health_flags_collapsed_sigma():
+    h = decision_health({"kind": "gp", "length_scale": 0.5, "noise_level": 0.1,
+                         "mu": [0.1, 0.2, 0.3], "sigma": [0.01, 0.01, 0.01]}, None)
+    assert any("collapsed" in f for f in h["flags"])
+
+
+def test_replay_blocks_carry_health():
+    console = Console(repo=REPO)
+    r = console.replay(str(RUN.relative_to(REPO)), {"name": "gp", "params": {"acquisition": "ei"}}, None, 12, 0)
+    agent_blocks = [b for b in r["blocks"] if b["state"]]
+    assert agent_blocks and all("health" in b["state"] for b in agent_blocks)
+    # the recorded runs sit in the paper's degenerate regime (noise maximal, ls at bounds)
+    levels = {b["state"]["health"]["level"] for b in agent_blocks}
+    assert levels & {"watch", "degenerate"}
