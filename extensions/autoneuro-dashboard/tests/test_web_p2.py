@@ -110,3 +110,22 @@ def test_qc_endpoint(tmp_path):
         assert abs(data["events"][-1]["fd"] - 0.3) < 1e-9
     finally:
         httpd2.shutdown()
+
+
+def test_presentation_endpoint(tmp_path):
+    import json as _json
+    log = tmp_path / "presentation.jsonl"
+    log.write_text("\n".join(_json.dumps(x) for x in [
+        {"type": "stimulus", "wall_start": 1.0, "duration": 1.0},
+        {"type": "response", "wall_start": 1.8, "key": "space", "rt": 0.8},
+    ]))
+    httpd, url = serve(str(tmp_path), host="127.0.0.1", port=0, presentation=str(log))
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        status, body = _get(f"http://127.0.0.1:{port}", "/presentation")
+        data = json.loads(body)
+        assert status == 200
+        assert data["n_events"] == 2 and data["n_responses"] == 1
+    finally:
+        httpd.shutdown()

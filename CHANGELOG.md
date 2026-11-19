@@ -398,3 +398,13 @@ One entry per git branch merged into `main`. Format:
   the realign parameters, DVARS from consecutive-volume RMS) and prints the
   dashboard command with `--telemetry`.
 - Tests: `/qc` endpoint over a synthetic telemetry file.
+
+## testing/psychopy-p3 — 2026-11-19 — dashboard bridge for the presentation plugin (P3)
+- `extensions/autoneuro-psychopy/autoneuro_psychopy/bridge.py`:
+  `tail_presentation_log` + `presentation_strip` — file-tail bridge reading the
+  plugin's experiment JSONL (stimulus/instructions/audio/rest/response/done)
+  with zero dependencies (ZMQ PUB stays optional per the spec).
+- Dashboard: `--presentation <jsonl>` + `/presentation` endpoint + a
+  "Presentation strip" panel (stimulus timeline, red response markers) in
+  vanilla SVG.
+- Tests: bridge parsing, dashboard endpoint.

@@ -100,3 +100,20 @@ def test_process_wrapper_contract():
     assert status.sent[0] == {"status": "running"}
     assert status.sent[-1] == {"status": "block_completed"}
     assert result == {"events": 6}
+
+
+def test_bridge_tails_presentation_log(tmp_path):
+    import json as _json
+    log = tmp_path / "presentation.jsonl"
+    log.write_text("\n".join(_json.dumps(x) for x in [
+        {"type": "instructions", "wall_start": 10.0, "duration": 0.5},
+        {"type": "stimulus", "wall_start": 10.5, "duration": 1.0},
+        {"type": "response", "wall_start": 11.2, "key": "space", "rt": 0.7},
+        {"type": "done", "wall_start": 11.5, "duration": 0.0},
+    ]))
+    from autoneuro_psychopy.bridge import presentation_strip
+    out = presentation_strip(str(log))
+    assert out["n_events"] == 4
+    assert out["n_responses"] == 1
+    assert out["events"][1]["event"] == "stimulus"
+    assert out["events"][2]["key"] == "space"

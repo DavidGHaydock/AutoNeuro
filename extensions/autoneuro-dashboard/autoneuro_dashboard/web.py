@@ -13,6 +13,7 @@ Endpoints:
     GET /records    decision records loaded from the run directory
 """
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .tailer import load_records
@@ -48,6 +49,7 @@ PAGE = """<!doctype html>
   <div class="panel"><h3>Selection values (latest block)</h3><svg id="sel" width="100%" height="220"></svg></div>
   <div class="panel" style="grid-column:1/-1"><h3>Posterior mean over the task axis</h3><svg id="post" width="100%" height="200"></svg></div>
   <div class="panel" style="grid-column:1/-1"><h3>Per-volume QC (FD / DVARS, 0.5 mm / 0.5% thresholds)</h3><svg id="qc" width="100%" height="220"></svg></div>
+  <div class="panel" style="grid-column:1/-1"><h3>Presentation strip (stimuli + responses)</h3><svg id="pres" width="100%" height="120"></svg></div>
 </div>
 <script>
 let R=[],i=0,timer=null,playing=false;
@@ -104,7 +106,21 @@ async function loadQC(){
   const t1=document.createElementNS("http://www.w3.org/2000/svg","text");t1.setAttribute("x",6);t1.setAttribute("y",14);t1.textContent="FD (orange) / DVARS (green); dashed = 0.5 thresholds";Q.appendChild(t1);
 }
 function lineQ(s,x1,y1,x2,y2,c){const l=document.createElementNS("http://www.w3.org/2000/svg","line");l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);l.setAttribute("stroke",c);l.setAttribute("stroke-width","1.5");l.setAttribute("stroke-dasharray",c==="#888"?"4,3":"");s.appendChild(l);}
-async function load(){const q=await fetch("/records");R=await q.json();i=R.length-1;draw();const s=await fetch("/state");const st=await s.json();$("strip").textContent=st.text||"(no telemetry)";loadQC();}
+async function loadPres(){
+  const P=$("pres");P.innerHTML="";
+  const q=await fetch("/presentation");const data=await q.json();
+  const ev=data.events||[];if(!ev.length){const tx=document.createElementNS("http://www.w3.org/2000/svg","text");tx.setAttribute("x",10);tx.setAttribute("y",30);tx.textContent="(no presentation log — pass --presentation <jsonl>)";P.appendChild(tx);return;}
+  const W=P.clientWidth,H=120,t0=ev[0].t||0,t1=ev[ev.length-1].t||t0;
+  const span=Math.max(t1-t0,1e-6);
+  const colors={"stimulus":"#e69f00","instructions":"#cfd6df","playing_audio":"#9fd7a0","rest":"#3a3e48","done":"#888"};
+  ev.forEach(e=>{const x0=((e.t-t0)/span)*W;const x1=x0+Math.max(4,((e.duration||0)/span)*W);
+    const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
+    r.setAttribute("x",x0);r.setAttribute("y",20);r.setAttribute("width",Math.max(2,x1-x0));r.setAttribute("height",30);
+    r.setAttribute("fill",colors[e.event]||"#555");P.appendChild(r);
+    if(e.event==="response"){const c=document.createElementNS("http://www.w3.org/2000/svg","circle");c.setAttribute("cx",x0);c.setAttribute("cy",70);c.setAttribute("r",4);c.setAttribute("fill","#ff6b6b");P.appendChild(c);}});
+  const t2=document.createElementNS("http://www.w3.org/2000/svg","text");t2.setAttribute("x",6);t2.setAttribute("y",12);t2.textContent=`${data.n_events} events, ${data.n_responses} responses (red = response)`;P.appendChild(t2);
+}
+async function load(){const q=await fetch("/records");R=await q.json();i=R.length-1;draw();const s=await fetch("/state");const st=await s.json();$("strip").textContent=st.text||"(no telemetry)";loadQC();loadPres();}
 $("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"pause":"play";if(playing){timer=setInterval(()=>{if(i>=R.length-1){i=0;}else{i++;}draw();},1000/Math.max(1,$("speed").value));}else{clearInterval(timer);}};
 $("step").onclick=()=>{if(i<R.length-1)i++;draw();};
 $("block").oninput=e=>{i=+e.target.value;draw();};
@@ -115,6 +131,7 @@ load();
 class DashboardHandler(BaseHTTPRequestHandler):
     directory = None
     telemetry = None      # path to a TelemetryEmitter JSONL (volume_qc events)
+    presentation = None   # path to the PsychoPy plugin's presentation JSONL
 
     def _qc_events(self):
         if not self.telemetry:
@@ -137,6 +154,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif self.path == "/records":
             self._json(load_records(self.directory))
+        elif self.path == "/presentation":
+            if not self.presentation:
+                self._json({"events": [], "n_events": 0, "n_responses": 0})
+            else:
+                import sys
+                sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
+                    os.path.dirname(os.path.abspath(__file__)))), "autoneuro-psychopy"))
+                try:
+                    from autoneuro_psychopy.bridge import presentation_strip
+                    self._json(presentation_strip(self.presentation))
+                except ImportError:
+                    self._json({"events": [], "n_events": 0, "n_responses": 0,
+                                "error": "autoneuro-psychopy bridge not importable"})
         elif self.path == "/qc":
             self._json({"thresholds": {"fd_mm": 0.5, "dvars_pct": 0.5},
                         "events": self._qc_events()})
@@ -164,12 +194,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(directory, host="127.0.0.1", port=8055, telemetry=None):
+def serve(directory, host="127.0.0.1", port=8055, telemetry=None, presentation=None):
     """Start the dashboard server; returns (httpd, url). Call httpd.shutdown()
-    to stop. The dashboard renders the decision records in `directory` and, when
-    given, the per-volume QC telemetry JSONL at `telemetry`."""
+    to stop. The dashboard renders the decision records in `directory`, the
+    per-volume QC telemetry at `telemetry` and the PsychoPy presentation log
+    at `presentation` (both optional)."""
     handler = type("Handler", (DashboardHandler,),
-                   {"directory": directory, "telemetry": telemetry})
+                   {"directory": directory, "telemetry": telemetry,
+                    "presentation": presentation})
     httpd = ThreadingHTTPServer((host, port), handler)
     return httpd, f"http://{host}:{port}"
 
@@ -183,8 +215,11 @@ def main(argv=None):
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--telemetry", default=None,
                         help="telemetry JSONL with volume_qc events (the QC panel)")
+    parser.add_argument("--presentation", default=None,
+                        help="PsychoPy plugin's presentation JSONL (the Presentation strip)")
     args = parser.parse_args(argv)
-    httpd, url = serve(args.dir, host=args.host, port=args.port, telemetry=args.telemetry)
+    httpd, url = serve(args.dir, host=args.host, port=args.port, telemetry=args.telemetry,
+                       presentation=args.presentation)
     print(f"AutoNeuro dashboard: {url}  (replaying {args.dir}; Ctrl-C to stop)")
     try:
         httpd.serve_forever()
