@@ -20,7 +20,7 @@ class Config:
     use_motion_regression: bool = True
     motion_reg_dof: int = 6
     apply_segmentation: bool = True
-    target_metric: str = "two_regions_glm_diff"   # two_regions_glm_diff | two_regions_glm_kalman | glm_contrast | decoding_accuracy | rsa_dissimilarity | behavioral_accuracy
+    target_metric: str = "two_regions_glm_diff"   # two_regions_glm_diff | two_regions_glm_kalman | two_regions_glm_prewhitened | glm_contrast | percent_signal_change | pair_correlation | dysco_entropy | weighted_sum | decoding_accuracy | rsa_dissimilarity | behavioral_accuracy | behavioral_d_prime | behavioral_tap_rate
     initial_kappa_ucb: float = 50.0
     kappa_adaptation_heuristic: str = "inv_log_decay"
     matern_nu: float = 2.0
@@ -29,7 +29,7 @@ class Config:
     white_noise_weight: float = 0.1
 
     # --- search strategy ---
-    search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | lucb | successive_elimination | safe | portfolio | random | balanced | optuna_tpe | optuna_nsga2
+    search_strategy: str = "gp_ucb"   # gp_ucb | gp_temporal | gp_fixednoise | deep_mlp | lucb | successive_elimination | safe | portfolio | random | balanced | optuna_tpe | optuna_nsga2
     strategy_kwargs: Dict[str, Any] = field(default_factory=lambda: {
         "kappa_schedule": "log",      # log | static | linear
         "kappa0": 50.0,

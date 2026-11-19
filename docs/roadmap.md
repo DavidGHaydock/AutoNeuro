@@ -13,6 +13,9 @@ A2.1 (`feat/heteroscedastic-wiring`), A2.4 (`feat/kalman-metric`), A3.1 (`feat/k
 B4 (`feat/drift-monitor`), A2.3 (`feat/robust-veto`, block-level outlier veto; t-likelihood deferred),
 A3.3 (`feat/portfolio`, GP-Hedge across the policy family),
 B6 (`feat/cross-subject`, leave-one-subject-out transfer check + run drift),
+paper-gap closes (`feat/metrics-gap`, `feat/ar1-prewhitening`, `feat/length-scale-warning`,
+`feat/synthseg`, `feat/benchmark-engine`, `feat/presentation-seam`, `feat/exact-replay`,
+`feat/deep-surrogate` — the manuscript-vs-code reconciliation batch, 2026-11-19),
 B1+B2 scoring primitives + nitorch Stage-1 loader (`feat/qc-gate`), B3
 (`feat/calibration-review`), B5 (`feat/session-audit`). Scope notes: A1.1 is delivered
 as one-pull-per-block empirical adaptations of LUCB / successive elimination (not
