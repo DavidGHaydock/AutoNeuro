@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: autoneuro-dashboard
+Version: 0.1.0
+Summary: Optional offline dashboard for the AutoNeuro real-time fMRI toolbox (consumer-only, stdlib server).
+Requires-Python: >=3.10

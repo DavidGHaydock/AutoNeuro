@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+autoneuro_dashboard/__init__.py
+autoneuro_dashboard/__main__.py
+autoneuro_dashboard/state.py
+autoneuro_dashboard/tailer.py
+autoneuro_dashboard/web.py
+autoneuro_dashboard.egg-info/PKG-INFO
+autoneuro_dashboard.egg-info/SOURCES.txt
+autoneuro_dashboard.egg-info/dependency_links.txt
+autoneuro_dashboard.egg-info/top_level.txt
+tests/test_web_p2.py

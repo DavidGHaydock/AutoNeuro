@@ -99,9 +99,12 @@ class BenchmarkEngine:
                 post = backend.posterior(np.asarray(pts, float))
             except Exception:
                 post = None
+        pts_flat = np.asarray(pts, float).ravel()
+        idx = int(np.argmin(np.abs(pts_flat - x)))
+        task_id = self.task_space.task_ids[idx] if getattr(self.task_space, "task_ids", None) else None
         record = {
             "chosen_point": [float(x)],
-            "chosen_task_id": None,
+            "chosen_task_id": task_id,
             "candidate_coords": np.asarray(pts, float).ravel().tolist(),
             "selection_values": np.asarray(acq, float).tolist(),
             "posterior_mean": np.asarray(post.mean, float).tolist() if post is not None else None,
