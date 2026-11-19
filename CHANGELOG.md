@@ -408,3 +408,9 @@ One entry per git branch merged into `main`. Format:
   "Presentation strip" panel (stimulus timeline, red response markers) in
   vanilla SVG.
 - Tests: bridge parsing, dashboard endpoint.
+
+## testing/dashboard-p4 — 2026-11-19 — rehearsal checklist + plugin-isolation contract
+- `tests/test_plugin_isolation.py`: the core imports neither extension plugin
+  (and never psychopy) — the optional-plugin contract enforced by test.
+- Dashboard README: run instructions, degradation ladder, on-site rehearsal
+  checklist (the offline_demo → dashboard path).

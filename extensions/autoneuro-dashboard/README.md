@@ -22,3 +22,20 @@ session, or by the offline benchmark engine:
     from autoNeuro.benchmark import BenchmarkEngine
     engine = BenchmarkEngine(task_space, surface=..., record_dir="runs")
     engine.run(n_blocks=30)      # writes runs/<strategy>_seed<k>/agent_decision_block*.json
+
+
+## Rehearsal checklist (P4)
+
+Before a session, run the offline rehearsal:
+
+    python scripts/offline_demo.py --blocks 30
+    python -m autoneuro_dashboard --replay data/offline-demo/gp_ucb_seed0 \
+        --telemetry data/offline-demo/telemetry.jsonl
+
+- [ ] page loads offline (no network): state strip + 5 panels render
+- [ ] replay controls work (play/pause/step/speed/block slider)
+- [ ] QC panel shows the FD/DVARS traces with the 0.5 thresholds
+- [ ] loop timings unaffected (dashboard is a separate process; the loop only emits)
+
+Degradation ladder (spec §5): if a panel is slow, drop to figures-every-Nth,
+then text-only, then paused — the telemetry JSONL remains complete for replay.
