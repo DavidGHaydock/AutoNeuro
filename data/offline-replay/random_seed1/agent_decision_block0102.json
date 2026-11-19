@@ -1,1 +1,0 @@
-{"chosen_point": [-1.0], "chosen_task_id": "fast_tap", "candidate_coords": [-1.0, -0.5, 0.0, 0.5, 1.0], "selection_values": [1.0, 0.0, 0.0, 0.0, 0.0], "posterior_mean": null, "posterior_variance": null, "selection_policy": "random", "n_observations": 18, "selection_ms": 0.0030994415283203125, "wall_clock": 1795084041.595775}

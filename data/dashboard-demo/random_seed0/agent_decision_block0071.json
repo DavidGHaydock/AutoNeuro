@@ -1,1 +1,0 @@
-{"chosen_point": [-0.5], "chosen_task_id": null, "candidate_coords": [-1.0, -0.5, 0.0, 0.5, 1.0], "selection_values": [0.0, 1.0, 0.0, 0.0, 0.0], "posterior_mean": null, "posterior_variance": null, "selection_policy": "random", "n_observations": 26, "wall_clock": 1795081768.25576}
