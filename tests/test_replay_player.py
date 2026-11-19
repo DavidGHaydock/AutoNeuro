@@ -80,3 +80,99 @@ def test_replay_runs_lists_recorded_runs():
     assert len(runs) >= 8
     assert all(r["n_blocks"] > 0 for r in runs)
     assert any("2026-02-09" in r["folder"] for r in runs)
+
+
+# ---------------------------------------------------------------- synthetic envs
+def test_console_replay_synthetic_curve():
+    console = Console(repo=REPO)
+    r = console.replay(None, {"name": "gp", "params": {"acquisition": "ucb"}}, None, 12, 0,
+                       env={"kind": "synthetic", "curve": "peaked"})
+    assert r["env"]["kind"] == "synthetic" and r["env"]["curve"] == "peaked"
+    assert r["n_blocks"] == 12
+    assert len(r["space"]["tasks"]) == 5
+    assert r["blocks"][5]["state"]["kind"] == "gp"
+    # burn-in defaulted to the first five space tasks
+    assert len(r["burn_in"]) == 5
+    r2 = console.replay(None, {"name": "gp", "params": {"acquisition": "ucb"}}, None, 12, 0,
+                        env={"kind": "synthetic", "curve": "peaked"})
+    assert [b["task"] for b in r["blocks"]] == [b["task"] for b in r2["blocks"]]
+
+
+def test_console_replay_synthetic_ramp_and_flat_exist():
+    console = Console(repo=REPO)
+    for curve in ("ramp", "flat"):
+        r = console.replay(None, {"name": "random"}, None, 8, 1, env={"kind": "synthetic", "curve": curve})
+        assert r["n_blocks"] == 8
+
+
+def test_console_replay_rejects_unknown_curve():
+    console = Console(repo=REPO)
+    with pytest.raises(ValueError, match="unknown synthetic curve"):
+        console.replay(None, {"name": "random"}, None, 8, 0, env={"kind": "synthetic", "curve": "spiral"})
+
+
+def test_console_replay_user_surface_with_peak(tmp_path):
+    (tmp_path / "spaces").mkdir(exist_ok=True)
+    space = {"dimensions": ["a", "b"], "tasks": [{"task": f"t{i}", "at": [i % 3, i // 3]} for i in range(6)]}
+    with open(tmp_path / "spaces" / "two.yaml", "w") as f:
+        __import__("yaml").safe_dump(space, f)
+    console = Console(repo=tmp_path)
+    r = console.replay(None, {"name": "gp", "params": {}}, None, 10, 0,
+                       env={"kind": "synthetic", "surface": "user", "space": "spaces/two.yaml",
+                            "peak": {"task": "t2", "height": 4.0}})
+    assert r["space"]["name"] == "two.yaml"
+    assert len(r["space"]["tasks"]) == 6
+    assert r["space"]["dimensions"] == ["a", "b"]
+    # the peak task's drawn values hover around 4 (noise added)
+    peak_vals = [b["value"] for b in r["blocks"] if b["task"] == "t2"]
+    assert peak_vals and abs(__import__("numpy").mean(peak_vals) - 4.0) < 3.0
+    assert r["blocks"][5]["state"]["kind"] == "gp"
+
+
+def test_console_replay_user_surface_with_values():
+    console = Console(repo=REPO)
+    # reuse the paper's space file via a user-surface env pointing at it
+    r = console.replay(None, {"name": "bandit", "params": {"policy": "ucb1"}}, None, 8, 0,
+                       env={"kind": "synthetic", "surface": "user",
+                            "space": "spaces/default_1d.yaml",
+                            "values": {"high_opac_checker": 2.0, "rest": 0.0, "slow_tap": -1.0,
+                                       "fast_tap": 1.0, "low_opac_checker": 0.5}})
+    assert r["n_blocks"] == 8
+    assert r["blocks"][5]["state"]["kind"] == "bandit"
+
+
+def test_console_replay_user_surface_rejects_unknown_tasks():
+    console = Console(repo=REPO)
+    with pytest.raises(ValueError, match="not in the space"):
+        console.replay(None, {"name": "random"}, None, 8, 0,
+                       env={"kind": "synthetic", "surface": "user", "space": "spaces/default_1d.yaml",
+                            "values": {"nope": 1.0}})
+
+
+# ---------------------------------------------------------------- G9 cache
+def test_results_decision_cache_serves_repeated_reads(monkeypatch, tmp_path):
+    folder = tmp_path / "results_test"
+    (folder / "agent_decision_debug").mkdir(parents=True)
+    (folder / "visited_coords_data.pkl").write_bytes(__import__("pickle").dumps([]))
+    (folder / "visited_metrics_data.pkl").write_bytes(__import__("pickle").dumps([]))
+    (folder / "task_names_data.pkl").write_bytes(__import__("pickle").dumps(["a", "b"]))
+    (folder / "block_ids_data.pkl").write_bytes(__import__("pickle").dumps([1, 2]))
+    import json as _json
+    (folder / "agent_decision_debug" / "agent_decision_block2.json").write_text(
+        _json.dumps({"agent_state": {"agent": "gp", "acquisition": "EI", "mu": [0.1, 0.2],
+                                     "sigma": [0.3, 0.4], "acq": [0.5, 0.6], "chosen_task_id": "b"},
+                     "optimum": {"discrete_task_id": "b"}}))
+    console = Console(repo=REPO, results_root=tmp_path)
+    import console.server as cs
+    calls = []
+    orig = cs.normalise_decision
+    def counting(b, d):
+        calls.append(b)
+        return orig(b, d)
+    monkeypatch.setattr(cs, "normalise_decision", counting)
+    r1 = console.results("results_test")
+    r2 = console.results("results_test")
+    assert len(calls) == 1          # second read served from the cache
+    assert r1["decisions"][2]["next"] == "b"
+    assert r2["decisions"][2]["next"] == "b"
+    monkeypatch.setattr(cs, "normalise_decision", orig)

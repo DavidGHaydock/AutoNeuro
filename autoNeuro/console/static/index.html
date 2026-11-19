@@ -150,6 +150,8 @@
         <span class="f"><span class="k">mode</span><span class="seg" id="mon-mode"><span data-v="live" class="on">live</span><span data-v="replay">replay</span></span></span>
         <span class="f" id="mon-live-row"><span class="k">results</span><select id="results-select" class="v" style="min-width:240px"></select></span>
         <span class="f" id="mon-live-row2"><span class="k">refresh</span><span class="seg" id="live-seg"><span data-v="live" class="on">live</span><span data-v="off">off</span></span></span>
+        <span class="f" id="mon-replay-env"><span class="k">env</span><select id="rp-env" class="v" style="min-width:170px"><option value="recorded">recorded run</option><option value="curve">synthetic curve</option><option value="user">synthetic user space</option></select></span>
+        <span class="f" id="mon-replay-curve"><span class="k">curve</span><select id="rp-curve" class="v" style="min-width:90px"><option>peaked</option><option>ramp</option><option>flat</option></select></span>
         <span class="f" id="mon-replay-row"><span class="k">run</span><select id="rp-run" class="v" style="min-width:240px"></select></span>
         <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
         <span class="f" id="mon-replay-row3"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
@@ -162,7 +164,9 @@
         <div class="hd">replay settings</div>
         <div class="bd">
           <div class="params" id="rp-agent-params"></div>
-          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = the paper's list</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
+          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = auto (paper's list / first five)</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
+          <div class="p" id="rp-user-surface-row" hidden><div class="k">user surface<small>synthetic values on your own space</small></div>
+            <div class="ctl"><select id="rp-space" class="v grow"></select><input id="rp-values" class="v grow" placeholder="peak:fast_tap=3  or  task:value, task:value"></div></div>
         </div>
       </section>
       <section class="panel" id="mon-transport">

@@ -1092,7 +1092,8 @@ document.addEventListener("DOMContentLoaded", () => {
 // ================================================================
 S.mon = { mode: "live", index: null };   // index null = follow the newest block
 S.replay = { runs: [], run: null, agent: { name: "gp", params: { acquisition: "ei" } },
-             blocks: null, seed: 0, seq: null, baseline: null, playing: false, speed: 1, timer: null, lock: true };
+             blocks: null, seed: 0, seq: null, baseline: null, playing: false, speed: 1, timer: null, lock: true,
+             envKind: "recorded", envCurve: "peaked", envSpace: null, envValues: "" };
 
 function monNBlocks() {
   return S.mon.mode === "replay" ? (S.replay.seq ? S.replay.seq.n_blocks : 0)
@@ -1176,6 +1177,18 @@ function renderReplaySelects() {
   $("#rp-blocks").value = S.replay.blocks ?? "";
   $("#rp-seed").value = S.replay.seed;
   $("#rp-lock").classList.toggle("on", S.replay.lock);
+  // environment selector
+  $("#rp-env").value = S.replay.envKind;
+  $("#rp-curve").value = S.replay.envCurve;
+  $("#mon-replay-row").style.display = S.replay.envKind === "recorded" ? "" : "none";
+  $("#mon-replay-curve").style.display = S.replay.envKind === "curve" ? "" : "none";
+  $("#rp-user-surface-row").hidden = S.replay.envKind !== "user";
+  if (S.replay.envKind === "user") {
+    const ssel = $("#rp-space"); ssel.innerHTML = "";
+    for (const n of S.state.spaces) ssel.append(el("option", { value: n, text: n, selected: S.replay.envSpace === n }));
+    if (!S.replay.envSpace && S.state.spaces.length) S.replay.envSpace = S.state.spaces[0];
+    $("#rp-values").value = S.replay.envValues;
+  }
 }
 
 function renderReplayAgentParams() {
@@ -1201,7 +1214,7 @@ function setMonMode(mode) {
   const replay = mode === "replay";
   $("#mon-live-row").style.display = replay ? "none" : "";
   $("#mon-live-row2").style.display = replay ? "none" : "";
-  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row3", "mon-replay-row4", "mon-replay-row5", "mon-replay-row6"])
+  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row3", "mon-replay-row4", "mon-replay-row5", "mon-replay-row6", "mon-replay-env", "mon-replay-curve"])
     $("#" + id).style.display = replay ? "" : "none";
   $("#mon-replay-settings").hidden = !replay;
   $("#readouts").style.display = replay ? "none" : "";
@@ -1231,8 +1244,21 @@ async function runReplay() {
   const burn = $("#rp-burnin").value.split(",").map(s => s.trim()).filter(Boolean);
   S.replay.blocks = $("#rp-blocks").value.trim() === "" ? null : +$("#rp-blocks").value;
   S.replay.seed = +$("#rp-seed").value || 0;
-  const body = { run: S.replay.run, agent: S.replay.agent, burn_in: burn.length ? burn : null,
-                 blocks: S.replay.blocks, seed: S.replay.seed };
+  let env;
+  if (S.replay.envKind === "recorded") env = { kind: "recorded", run: S.replay.run };
+  else if (S.replay.envKind === "curve") env = { kind: "synthetic", curve: S.replay.envCurve };
+  else {
+    env = { kind: "synthetic", surface: "user", space: S.replay.envSpace };
+    const parts = $("#rp-values").value.split(",").map(s => s.trim()).filter(Boolean);
+    const values = {}; let peak = null;
+    for (const p of parts) {
+      if (p.startsWith("peak:")) { const [t, h] = p.slice(5).split("=").map(s => s.trim()); peak = { task: t, height: +h }; }
+      else { const [t, v] = p.split(":").map(s => s.trim()); values[t] = +v; }
+    }
+    if (peak) env.peak = peak; else if (Object.keys(values).length) env.values = values;
+  }
+  const body = { agent: S.replay.agent, burn_in: burn.length ? burn : null,
+                 blocks: S.replay.blocks, seed: S.replay.seed, env };
   try {
     const r = await api("/api/replay", body);
     if (S.replay.lock && S.replay.seq) S.replay.baseline = S.replay.seq;
@@ -1245,6 +1271,10 @@ async function runReplay() {
 
 for (const s of $$("#mon-mode span")) s.addEventListener("click", () => setMonMode(s.dataset.v));
 $("#rp-run").addEventListener("change", e => { S.replay.run = e.target.value; });
+$("#rp-env").addEventListener("change", e => { S.replay.envKind = e.target.value; renderReplaySelects(); });
+$("#rp-curve").addEventListener("change", e => { S.replay.envCurve = e.target.value; });
+$("#rp-space").addEventListener("change", e => { S.replay.envSpace = e.target.value; });
+$("#rp-values").addEventListener("change", e => { S.replay.envValues = e.target.value; });
 $("#rp-agent").addEventListener("change", e => { S.replay.agent = { name: e.target.value, params: {} }; renderReplayAgentParams(); });
 $("#rp-run-btn").addEventListener("click", runReplay);
 $("#rp-play").addEventListener("click", playReplay);
