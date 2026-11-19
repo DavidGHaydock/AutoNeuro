@@ -38,7 +38,7 @@ async function api(path, body) {
 // state
 const S = {
   state: null, space: null, spaceDirty: false, selected: null, axisMin: -1, axisMax: 1,
-  draft: null, page: "tasks", live: true, results: null, taskFilter: "", taskSort: "x", logOpen: false,
+  draft: null, page: "design", live: true, results: null, taskFilter: "", taskSort: "x", logOpen: false,
 };
 
 function defaultDraft(st) {
@@ -74,7 +74,7 @@ async function boot() {
   if (!S.draft.run.burn_in.length && S.space) S.draft.run.burn_in = S.space.tasks.map(t => t.task);
   renderAll();
   for (const b of $$(".modes button")) b.addEventListener("click", () => showPage(b.dataset.page));
-  try { const p = localStorage.getItem("an-page"); if (p) showPage(p === "replay" ? "mon" : p); } catch (e) {}
+  try { const p = localStorage.getItem("an-page"); if (p) showPage(p === "replay" ? "mon" : (p === "tasks" || p === "agent") ? "design" : p); } catch (e) {}
   setInterval(tickClock, 1000); tickClock();
   setInterval(pollRun, 2000);
   setInterval(() => { if (S.page === "mon" && S.live) pollResults(); }, 2000);

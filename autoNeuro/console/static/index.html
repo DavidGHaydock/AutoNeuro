@@ -23,15 +23,15 @@
   </div>
 
   <nav class="modes" aria-label="Pages">
-    <button data-page="tasks" aria-current="page"><span class="k">1</span>Tasks</button>
-    <button data-page="agent"><span class="k">2</span>Agent</button>
-    <button data-page="run"><span class="k">3</span>Run</button>
-    <button data-page="mon"><span class="k">4</span>Monitor</button>
+    <button data-page="design" aria-current="page"><span class="k">1</span>Design</button>
+    <button data-page="run"><span class="k">2</span>Run</button>
+    <button data-page="mon"><span class="k">3</span>Monitor</button>
   </nav>
 
   <main>
-    <!-- 1 Tasks -->
-    <div class="page on" id="p-tasks">
+    <!-- 1 Design -->
+    <div class="page on" id="p-design">
+      <div class="stack">
       <section class="panel">
         <div class="hd">tasks/ <span class="r" id="tasks-count">0</span></div>
         <div class="bar2"><input id="task-filter" class="v grow" placeholder="filter by id or type"><span class="seg" id="task-sort"><span data-v="x" class="on">by x</span><span data-v="az">a–z</span></span></div>
@@ -52,6 +52,14 @@
         </form>
       </section>
       <section class="panel">
+        <div class="hd">search design</div>
+        <div class="list" id="agent-list"></div>
+        <div class="hd sub">metrics</div>
+        <div class="list" id="metric-list"></div>
+      </section>
+      </div>
+      <div class="stack">
+      <section class="panel">
         <div class="hd">space <span class="r"><select id="space-select" class="inl"></select><span id="space-dirty"></span></span></div>
         <div class="ctl">
           <span class="f"><span class="k">axes</span><span class="seg" id="axes-seg"><span data-n="1">1</span><span data-n="2">2</span><span data-n="3">3</span></span></span>
@@ -66,26 +74,15 @@
         <div class="det" id="task-detail"></div>
         <div class="err" id="space-err"></div>
       </section>
-    </div>
-
-    <!-- 2 Agent -->
-    <div class="page" id="p-agent">
       <section class="panel">
-        <div class="hd">agents</div>
-        <div class="list" id="agent-list"></div>
-        <div class="hd sub">metrics</div>
-        <div class="list" id="metric-list"></div>
+        <div class="hd"><span id="agent-title">agent</span><span class="r" id="agent-desc"></span></div>
+        <div class="params" id="agent-params"></div>
       </section>
-      <div class="stack">
-        <section class="panel">
-          <div class="hd"><span id="agent-title">agent</span><span class="r" id="agent-desc"></span></div>
-          <div class="params" id="agent-params"></div>
-        </section>
-        <section class="panel">
-          <div class="hd"><span id="metric-title">metric</span><span class="r" id="metric-desc"></span></div>
-          <div class="params" id="metric-params"></div>
-          <div class="ctl last end"><button class="btn ghost" id="b-reset">Reset to defaults</button></div>
-        </section>
+      <section class="panel">
+        <div class="hd"><span id="metric-title">metric</span><span class="r" id="metric-desc"></span></div>
+        <div class="params" id="metric-params"></div>
+        <div class="ctl last end"><button class="btn ghost" id="b-reset">Reset to defaults</button></div>
+      </section>
       </div>
     </div>
 
