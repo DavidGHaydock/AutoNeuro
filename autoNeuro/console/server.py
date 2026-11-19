@@ -1,0 +1,624 @@
+"""Local web console: edit spaces and run configs, start a run, watch the results folder."""
+from __future__ import annotations
+
+import inspect
+import json
+import os
+import pickle
+import re
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+import yaml
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "autoNeuro"))
+
+from agent.agent import make_agent, AGENTS, available_agents  # noqa: E402
+from core.config import RunConfig  # noqa: E402
+from core.experiment import DiscreteSpace, TaskLibrary, make_task  # noqa: E402
+from processing.metrics import make_metric, METRICS, available_metrics  # noqa: E402
+
+PYTHON = sys.executable
+_BLOCK_RE = re.compile(r"block(\d+)\.json$")
+
+
+class Console:
+    def __init__(self, repo: Path = REPO, results_root: Path | None = None):
+        self.repo = Path(repo)
+        self.tasks_dir = self.repo / "tasks"
+        self.spaces_dir = self.repo / "spaces"
+        self.configs_dir = self.repo / "configs"
+        self.results_root = Path(results_root) if results_root else self.repo / "results"
+        self.proc: subprocess.Popen | None = None
+        self.proc_config: str | None = None
+        self.proc_started: float | None = None
+        self.log_path = self.results_root / "console_run.log"
+
+    def tasks(self) -> list[dict]:
+        lib = TaskLibrary(self.tasks_dir)
+        out = []
+        for tid in lib.task_ids:
+            m = lib.variants[tid][0]
+            tl = m.timeline()
+            out.append({"id": tid, "type": m.type, "n_stimuli": len(m.stimuli), "block_s": tl.total_duration,
+                        "responses": m.asks_for_responses, "n_targets": sum(1 for s in m.stimuli if s.target),
+                        "response_kind": m.response_kind, "expected_rate": m.expected_rate,
+                        "stimulus": m.stimuli[0].file, "duration": m.stimuli[0].duration, "isi": m.stimuli[0].isi,
+                        "instructions": m.instructions, "instructions_duration": m.instructions_duration,
+                        "folder": str(m.folder.relative_to(self.repo)), "variants": len(lib.variants[tid])})
+        return out
+
+    def _set_files(self, kind: str) -> dict[str, Path]:
+        out = {}
+        if self.tasks_dir.is_dir():
+            for d in sorted(p for p in self.tasks_dir.iterdir() if p.is_dir()):
+                for f in sorted((d / kind).glob("*.yaml")) if (d / kind).is_dir() else []:
+                    out[f"{d.name}/{f.name}"] = f
+        return out
+
+    def space_path(self, name: str) -> Path:
+        if "/" in name:
+            sets = self._set_files("spaces")
+            if name not in sets:
+                raise FileNotFoundError(name)
+            return sets[name]
+        return self.spaces_dir / name
+
+    def space_names(self) -> list[str]:
+        return sorted(p.name for p in self.spaces_dir.glob("*.yaml")) + list(self._set_files("spaces"))
+
+    def space(self, name: str) -> dict:
+        path = self.space_path(name)
+        with open(path) as f:
+            d = yaml.safe_load(f)
+        DiscreteSpace.from_file(path)
+        rel = Path("..") / path.relative_to(self.repo) if path.is_relative_to(self.repo) else path
+        return {"name": name, "path": str(rel), "dimensions": list(d["dimensions"]),
+                "tasks": [{"task": t["task"], "at": [float(x) for x in t["at"]]} for t in d["tasks"]]}
+
+    def save_space(self, name: str, dimensions: list[str], tasks: list[dict]) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.yaml", name):
+            raise ValueError("space name must be a .yaml file name")
+        if not dimensions:
+            raise ValueError("at least one axis")
+        d = {"dimensions": list(dimensions),
+             "tasks": [{"task": t["task"], "at": [float(x) for x in t["at"]]} for t in tasks]}
+        DiscreteSpace.from_dict({"dimensions": d["dimensions"],
+                                 "tasks": [{"task_id": t["task"], "dimension_values": dict(zip(d["dimensions"], t["at"]))} for t in d["tasks"]]})
+        known = {t["id"] for t in self.tasks()}
+        missing = [t["task"] for t in d["tasks"] if t["task"] not in known]
+        if missing:
+            raise ValueError(f"not in tasks/: {missing}")
+        self.spaces_dir.mkdir(exist_ok=True)
+        with open(self.spaces_dir / name, "w") as f:
+            yaml.safe_dump(d, f, sort_keys=False)
+        return name
+
+    def agents(self) -> dict:
+        out = {}
+        for n in available_agents():
+            cls = AGENTS[n]
+            params = []
+            for k, v in inspect.signature(cls.__init__).parameters.items():
+                if k in ("self", "params", "kernel_settings"):
+                    continue
+                params.append({"name": k, "default": None if v.default is inspect._empty else v.default,
+                               "choices": list(cls.param_choices.get(k, ())) or None})
+            if n == "gp":
+                params.append({"name": "len_scale_bounds", "default": "fixed", "choices": ["fixed", "auto"]})
+            out[n] = {"summary": cls.summary, "params": params}
+        return out
+
+    def metrics(self) -> dict:
+        out = {}
+        for n in available_metrics():
+            params = []
+            for pname, par in inspect.signature(METRICS[n].__init__).parameters.items():
+                if pname == "self" or par.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+                    continue
+                params.append({"name": pname, "default": None if par.default is inspect.Parameter.empty else par.default,
+                               "choices": list(getattr(METRICS[n], "param_choices", {}).get(pname, ())) or None})
+            standalone = not any(p["name"] == "parts" for p in params)
+            lo, hi = getattr(METRICS[n], "requires_regions", (1, None))
+            info = {"summary": METRICS[n].summary, "params": params, "standalone": standalone,
+                    "requires_regions": {"min": lo, "max": hi}, "accepts_voxels": bool(getattr(METRICS[n], "accepts_voxels", False))}
+            out[n] = info
+        return out
+
+    _mask_cache: dict = {}
+
+    def masks(self) -> list[dict]:
+        import nibabel as nib
+        from core.config import region_names_for
+        folder = self.repo / "Data" / "mask"
+        out = [{"file": "none", "kind": "voxels", "regions": None, "n_labels": None, "n_voxels": None}]
+        for p in sorted(folder.glob("*.nii*")) if folder.is_dir() else []:
+            key = (str(p), p.stat().st_mtime)
+            if key not in self._mask_cache:
+                try:
+                    data = np.asanyarray(nib.load(str(p)).dataobj)
+                    labels = np.unique(data[data > 0])
+                    self._mask_cache[key] = (int(len(labels)), int((data > 0).sum()))
+                except Exception:
+                    self._mask_cache[key] = (None, None)
+            n_labels, n_vox = self._mask_cache[key]
+            names = region_names_for(p)
+            kind = "parcellation" if (n_labels or 0) > 1 else "voxels" if n_labels == 1 else "unknown"
+            out.append({"file": p.name, "kind": kind, "regions": names if kind == "parcellation" else None,
+                        "n_labels": n_labels if kind == "parcellation" else None, "n_voxels": n_vox})
+        return out
+
+    def mask_info(self, mask: str | None) -> dict | None:
+        if mask is None:
+            from core.config import config as c
+            mask = c.mask_file or "none"
+        return next((m for m in self.masks() if m["file"] == mask), None)
+
+    def mask_regions(self, mask: str | None) -> int | None:
+        """How many regions a parcellation provides; None for voxel-wise or unknown masks."""
+        m = self.mask_info(mask)
+        return m["n_labels"] if m else None
+
+    def check_metric_against_mask(self, metric_name: str, mask: str | None) -> None:
+        """Refuse a metric the mask cannot feed."""
+        cls = METRICS[metric_name]
+        lo, hi = getattr(cls, "requires_regions", (1, None))
+        m = self.mask_info(mask)
+        if m is None or m["kind"] == "unknown":
+            return
+        name = m["file"]
+        if m["kind"] == "voxels":
+            if not getattr(cls, "accepts_voxels", False):
+                raise ValueError(f"{metric_name} works on named regions; mask {name} is voxel-wise (no regions). "
+                                 f"Choose a parcellation, or a metric that works on voxels (dysco_entropy)")
+            return
+        n = m["n_labels"]
+        if n is not None and (n < lo or (hi is not None and n > hi)):
+            need = f"{lo}" if hi == lo else f"at least {lo}" if hi is None else f"{lo} to {hi}"
+            raise ValueError(f"{metric_name} needs {need} regions; mask {name} provides {n}")
+
+    def references(self) -> list[str]:
+        folder = self.repo / "Data" / "standardImage"
+        return sorted(p.name for p in folder.glob("*.nii*")) if folder.is_dir() else []
+
+    def config_names(self) -> list[str]:
+        return sorted(p.name for p in self.configs_dir.glob("*.yaml")) + list(self._set_files("configs"))
+
+    def config(self, name: str) -> dict:
+        if "/" in name:
+            sets = self._set_files("configs")
+            if name not in sets:
+                raise FileNotFoundError(name)
+            path = sets[name]
+        else:
+            path = self.configs_dir / name
+        with open(path) as f:
+            cfg = yaml.safe_load(f) or {}
+        if "/" in name and cfg.get("space"):
+            target = (path.parent / cfg["space"]).resolve()
+            cfg["space"] = os.path.relpath(target, self.configs_dir.resolve())
+        return cfg
+
+    def save_config(self, name: str, cfg: dict) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.yaml", name):
+            raise ValueError("config name must be a .yaml file name")
+        rc = RunConfig.from_dict(json.loads(json.dumps(cfg)), source=self.configs_dir / name)
+        make_agent(rc.agent.name, **rc.agent.params)
+        make_metric(rc.metric.name, **rc.metric.params)
+        mask = (rc.modality or {}).get("mask")
+        self.check_metric_against_mask(rc.metric.name, mask)
+        for part in (rc.metric.params or {}).get("parts") or []:
+            self.check_metric_against_mask(part["name"], mask)
+        self.configs_dir.mkdir(exist_ok=True)
+        with open(self.configs_dir / name, "w") as f:
+            yaml.safe_dump(cfg, f, sort_keys=False)
+        return name
+
+    def results_folders(self) -> list[str]:
+        if not self.results_root.exists():
+            return []
+        return [p.name for p in sorted((p for p in self.results_root.glob("results_*") if p.is_dir()),
+                                       key=lambda p: p.stat().st_mtime, reverse=True)]
+
+    def results(self, folder: str) -> dict:
+        root = self.results_root / folder
+        if not root.is_dir():
+            raise FileNotFoundError(folder)
+
+        def pk(name):
+            p = root / f"{name}_data.pkl"
+            if not p.exists():
+                return None
+            try:
+                with open(p, "rb") as f:
+                    return pickle.load(f)
+            except Exception:
+                return None
+
+        coords = pk("visited_coords"); metrics = pk("visited_metrics")
+        task_names = pk("task_names") or []; block_ids = pk("block_ids") or []
+        seq, last = [], None
+        for t, b in zip(task_names, block_ids):
+            if b > 0 and b != last:
+                seq.append(t); last = b
+        decisions = {}
+        for f in (root / "agent_decision_debug").glob("agent_decision_block*.json"):
+            m = _BLOCK_RE.search(f.name)
+            if m:
+                try:
+                    with open(f) as fh:
+                        decisions[int(m.group(1))] = json.load(fh)
+                except Exception:
+                    pass
+        latest = None
+        if decisions:
+            B, d = max(decisions.items())
+            latest = normalise_decision(B, d)
+        timing, init = [], None
+        log = root / "logs" / "Acquisition.log"
+        if log.exists():
+            for line in open(log, errors="ignore"):
+                m = re.search(r"Preprocessing volume (\d+) took ([\d.]+)s", line)
+                if m:
+                    timing.append([int(m.group(1)), float(m.group(2))])
+                m = re.search(r"Initial preprocessing of volume \d+ took ([\d.]+)s", line)
+                if m:
+                    init = float(m.group(1))
+        run_cfg = None
+        if (root / "run_config.yaml").exists():
+            try:
+                rc = yaml.safe_load(open(root / "run_config.yaml")) or {}
+                run = rc.get("run") or {}
+                run_cfg = {"total_task_blocks": run.get("total_task_blocks"), "burn_in": run.get("burn_in") or [],
+                           "motion_threshold_mm": run.get("motion_threshold_mm"), "motion_action": run.get("motion_action"),
+                           "warm_start": run.get("warm_start_folder"), "block_regressor": run.get("block_regressor", "standardised"),
+                           "overrides": {k: run.get(k) for k in ("stimulus_duration", "isi", "instructions_duration") if run.get(k) is not None},
+                           "mask": (rc.get("modality") or {}).get("mask"),
+                           "tr": (rc.get("modality") or {}).get("tr_in_seconds"), "n_dummy_seconds": (rc.get("modality") or {}).get("n_dummy_seconds"),
+                           "agent": rc.get("agent"), "metric": rc.get("metric"), "space": rc.get("space")}
+            except Exception:
+                run_cfg = None
+        motion = []
+        mp = pk("motion_parameters"); vids = pk("vol_ids") or []
+        if mp is not None and len(mp):
+            try:
+                from processing.motion import framewise_displacement
+                fd = framewise_displacement(mp)
+                motion = [[int(v) if v is not None else i, float(f)] for i, (v, f) in enumerate(zip(vids if len(vids) == len(fd) else range(len(fd)), fd))]
+            except Exception:
+                motion = []
+        responses = None
+        if (root / "responses_blocks.json").exists():
+            try:
+                responses = {int(k): {kk: vv for kk, vv in v.items() if kk != "trials"} for k, v in json.load(open(root / "responses_blocks.json")).items()}
+            except Exception:
+                responses = None
+        motion_blocks = None
+        if (root / "motion_blocks.json").exists():
+            try:
+                motion_blocks = json.load(open(root / "motion_blocks.json"))
+            except Exception:
+                motion_blocks = None
+        metric_list = [float(x) for x in np.asarray(metrics, float).reshape(-1)] if metrics is not None else []
+        by_task = {}
+        for t, v in zip(seq, metric_list):
+            by_task.setdefault(t, []).append(v)
+        by_task = {t: {"n": len(v), "mean": float(np.mean(v))} for t, v in by_task.items()}
+        for t in seq[len(metric_list):]:
+            by_task.setdefault(t, {"n": 0, "mean": None})
+        space = self.space_of_run(root)
+        m = re.search(r"results_(\d{8})_(\d{6})", folder)
+        started = time.mktime(time.strptime(m.group(1) + m.group(2), "%Y%m%d%H%M%S")) if m else None
+        return {"folder": folder, "n_volumes": len(task_names), "sequence": seq, "run_config": run_cfg,
+                "motion": motion, "motion_blocks": motion_blocks, "by_task": by_task, "space": space, "responses": responses,
+                "started": started, "block_seconds": self.block_seconds(run_cfg, space),
+                "metrics": metric_list,
+                "coords": [list(map(float, c)) for c in coords] if coords is not None else [],
+                "n_decisions": len(decisions), "latest": latest, "timing": timing, "init_seconds": init,
+                "running": self.running() and self.proc_started is not None and (root.stat().st_mtime >= self.proc_started - 5)}
+
+    def space_of_run(self, root: Path) -> dict | None:
+        name = None
+        try:
+            if (root / "run_config.yaml").exists():
+                rc = yaml.safe_load(open(root / "run_config.yaml")) or {}
+                sp = str(rc.get("space") or "")
+                target = (self.configs_dir / sp).resolve() if sp else None
+                for cand, path in [(n, self.space_path(n)) for n in self.space_names()]:
+                    if target is not None and path.resolve() == target:
+                        name = cand; break
+                name = name or (Path(sp).name or None)
+        except Exception:
+            name = None
+        for cand in ([name] if name else []) + [Path(self._default_space()).name]:
+            try:
+                return self.space(cand)
+            except Exception:
+                continue
+        return None
+
+    def _default_space(self) -> str:
+        from core.config import config as c
+        return c.space_file
+
+    def block_seconds(self, run_cfg: dict | None, space: dict | None) -> float | None:
+        """Seconds per task block for a run."""
+        try:
+            lib = TaskLibrary(self.tasks_dir)
+            tid = (space or {}).get("tasks", [{}])[0].get("task") or lib.task_ids[0]
+            m = lib.variants[tid][0]
+            run = (run_cfg or {}).get("overrides") or {}
+            sd = run.get("stimulus_duration") or m.stimuli[0].duration
+            isi = run.get("isi") if run.get("isi") is not None else m.stimuli[0].isi
+            ins = run.get("instructions_duration") if run.get("instructions_duration") is not None else m.instructions_duration
+            return float(ins + len(m.stimuli) * (sd + isi))
+        except Exception:
+            return None
+
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, config_name: str) -> dict:
+        if self.running():
+            raise RuntimeError("a run is already in progress")
+        cfg_path = self.configs_dir / config_name
+        if not cfg_path.exists():
+            raise FileNotFoundError(config_name)
+        self.results_root.mkdir(exist_ok=True)
+        log = open(self.log_path, "w")
+        self.proc = subprocess.Popen([PYTHON, "run_experiment.py", "--config", str(cfg_path.relative_to(self.repo))],
+                                     cwd=self.repo, stdout=log, stderr=subprocess.STDOUT)
+        self.proc_config, self.proc_started, self._log_kept = config_name, time.time(), False
+        return self.run_state()
+
+    def stop(self) -> dict:
+        if self.running():
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        return self.run_state()
+
+    def run_folder(self) -> str | None:
+        """The results folder of the current or last run: the newest one made after the process started."""
+        if self.proc_started is None:
+            return None
+        for name in self.results_folders():
+            if (self.results_root / name).stat().st_mtime >= self.proc_started - 5:
+                return name
+        return None
+
+    def run_state(self) -> dict:
+        rc = None if self.proc is None else self.proc.poll()
+        state = "RUNNING" if self.running() else "IDLE" if self.proc is None else "DONE" if rc == 0 else "STOPPED" if rc == -15 else "FAILED"
+        folder = self.run_folder()
+        if state in ("DONE", "STOPPED", "FAILED") and folder and not getattr(self, "_log_kept", True):
+            self.save_log()
+        return {"state": state, "config": self.proc_config, "started": self.proc_started, "folder": folder,
+                "returncode": rc}
+
+    def log_text(self) -> str:
+        if not self.log_path.exists():
+            return ""
+        size = self.log_path.stat().st_size
+        with open(self.log_path, "rb") as f:
+            if size > self.TEXT_BYTES:
+                f.seek(size - self.TEXT_BYTES)
+                return f"[log is {size // 1024 // 1024} MB; the last {self.TEXT_BYTES // 1024 // 1024} MB follow]\n" + f.read().decode(errors="ignore")
+            return f.read().decode(errors="ignore")
+
+    def save_log(self) -> str:
+        """Copy the console log into the run's results folder as console.log."""
+        if not self.log_path.exists():
+            raise FileNotFoundError("no run log yet")
+        folder = self.run_folder()
+        dest = (self.results_root / folder / "console.log") if folder else (self.results_root / f"console_{time.strftime('%Y%m%d_%H%M%S')}.log")
+        dest.write_text(self.log_text())
+        self._log_kept = True
+        return str(dest.relative_to(self.repo)) if dest.is_relative_to(self.repo) else str(dest)
+
+    TAIL_BYTES = 512 * 1024
+    TEXT_BYTES = 50 * 1024 * 1024
+
+    def log_tail(self, n: int = 60) -> list[str]:
+        if not self.log_path.exists():
+            return []
+        size = self.log_path.stat().st_size
+        with open(self.log_path, "rb") as f:
+            if size > self.TAIL_BYTES:
+                f.seek(size - self.TAIL_BYTES)
+            data = f.read().decode(errors="ignore")
+        lines = data.splitlines()[1:] if size > self.TAIL_BYTES else data.splitlines()
+        return [l for l in lines if "warnings.warn" not in l and "ConvergenceWarning" not in l and not l.startswith("DEBUG:")][-n:]
+
+    def state(self) -> dict:
+        from core.config import config as c
+        return {"tasks": self.tasks(), "spaces": self.space_names(), "agents": self.agents(), "metrics": self.metrics(), "masks": self.masks(), "references": self.references(),
+                "configs": self.config_names(), "results": self.results_folders(), "run": self.run_state(),
+                "defaults": {"tr": c.tr_in_seconds, "dummy_s": c.n_dummy_seconds, "blocks": c.total_task_blocks,
+                             "source": c.acquisition_source, "offline_data_dir": c.offline_data_dir,
+                             "mask": c.mask_file, "reference_image": c.reference_image, "voxel_size_mm": c.voxel_size_mm,
+                             "port": c.port_number, "image_dimensions": list(c.image_dimensions),
+                             "simulated_effects": {k: list(v) for k, v in c.simulated_effects.items()},
+                             "screen": c.screen_number, "space_file": c.space_file}}
+
+    def add_task(self, d: dict) -> str:
+        files = [Path(p) for p in d.get("files", [])]
+        if not files:
+            raise ValueError("no stimulus files")
+        for p in files:
+            if not p.exists():
+                raise FileNotFoundError(str(p))
+        folder = make_task(self.tasks_dir, d["id"], files, d.get("type") or None,
+                           d.get("duration", 12.0), d.get("isi", 1.0), d.get("instructions", ""),
+                           d.get("instructions_duration", 4.0), d.get("sequence", "none"), 0, None)
+        return str(folder.relative_to(self.repo))
+
+    def open_folder(self, rel: str) -> None:
+        target = (self.repo / rel).resolve()
+        if self.repo.resolve() not in target.parents and target != self.repo.resolve():
+            raise ValueError("outside the repository")
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(target)])
+        elif sys.platform.startswith("linux"):
+            subprocess.Popen(["xdg-open", str(target)])
+        else:
+            subprocess.Popen(["explorer", str(target)])
+
+
+def make_handler(console: Console):
+    static = HERE / "static"
+    types = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8"}
+
+    class H(BaseHTTPRequestHandler):
+        server_version = "AutoNeuroConsole/0.1"
+
+        def log_message(self, fmt, *args):
+            pass
+
+        def _json(self, code: int, payload) -> None:
+            body = json.dumps(payload, default=_jsonable).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _file(self, name: str) -> None:
+            p = static / name
+            if not p.is_file():
+                self.send_error(404); return
+            data = p.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", types.get(p.suffix, "application/octet-stream"))
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                if u.path in ("/", "/index.html"):
+                    return self._file("index.html")
+                if u.path.startswith("/static/"):
+                    return self._file(u.path[len("/static/"):])
+                if u.path == "/api/state":
+                    return self._json(200, console.state())
+                if u.path == "/api/space":
+                    return self._json(200, console.space(q["name"]))
+                if u.path == "/api/config":
+                    return self._json(200, console.config(q["name"]))
+                if u.path == "/api/results":
+                    return self._json(200, console.results(q["folder"]))
+                if u.path == "/api/run":
+                    return self._json(200, {**console.run_state(), "log": console.log_tail(int(q.get("n", 60)))})
+                if u.path == "/api/run/log":
+                    return self._json(200, {"text": console.log_text()})
+                self.send_error(404)
+            except KeyError as e:
+                self._json(400, {"error": f"missing parameter {e}"})
+            except (FileNotFoundError, ValueError, RuntimeError) as e:
+                self._json(400, {"error": str(e)})
+
+        def do_POST(self):
+            u = urlparse(self.path)
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+            try:
+                if u.path == "/api/space":
+                    return self._json(200, {"saved": console.save_space(body["name"], body["dimensions"], body["tasks"])})
+                if u.path == "/api/config":
+                    return self._json(200, {"saved": console.save_config(body["name"], body["config"])})
+                if u.path == "/api/run/start":
+                    return self._json(200, console.start(body["config"]))
+                if u.path == "/api/run/stop":
+                    return self._json(200, console.stop())
+                if u.path == "/api/run/log/save":
+                    return self._json(200, {"saved": console.save_log()})
+                if u.path == "/api/task":
+                    return self._json(200, {"folder": console.add_task(body)})
+                if u.path == "/api/open":
+                    console.open_folder(body.get("path", ".")); return self._json(200, {"ok": True})
+                self.send_error(404)
+            except KeyError as e:
+                self._json(400, {"error": f"missing field {e}"})
+            except (FileNotFoundError, ValueError, RuntimeError, FileExistsError) as e:
+                self._json(400, {"error": str(e)})
+
+    return H
+
+
+def _clean(xs):
+    """A list of floats with NaN/inf as None, or None."""
+    if xs is None:
+        return None
+    out = []
+    for x in np.asarray(xs, dtype=float).reshape(-1):
+        out.append(None if not np.isfinite(x) else float(x))
+    return out
+
+
+def normalise_decision(block: int, d: dict) -> dict:
+    """One shape for every agent's decision record."""
+    st = d.get("agent_state", {}) or {}
+    preds = d.get("predictions", {}) or {}
+    acq_block = d.get("acquisition", {}) or {}
+    mu = preds.get("mu") or st.get("mu")
+    sigma = preds.get("sigma") or st.get("sigma")
+    kind = "gp" if mu is not None else "none"
+    if mu is None and (st.get("post_mean") is not None or st.get("means") is not None):
+        kind = "bandit"
+        mu = st.get("post_mean") if st.get("post_mean") is not None else st.get("means")
+        sigma = st.get("post_sd")
+    acq = acq_block.get("values") if acq_block.get("values") is not None else st.get("acq")
+    if acq is None and st.get("sample") is not None:
+        acq = st.get("sample")
+    return {"block": block, "kind": kind, "mu": _clean(mu), "sigma": _clean(sigma), "acq": _clean(acq),
+            "counts": st.get("counts"), "sample": _clean(st.get("sample")),
+            "acquisition": st.get("acquisition") or acq_block.get("name"), "reason": st.get("reason"),
+            "noise_sd": st.get("noise_sd"), "length_scale": st.get("length_scale"), "noise_level": st.get("noise_level"),
+            "next": (d.get("optimum", {}) or {}).get("discrete_task_id") or st.get("chosen_task_id")}
+
+
+def _jsonable(o):
+    if isinstance(o, (np.floating, np.integer)):
+        return o.item()
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, Path):
+        return str(o)
+    raise TypeError(str(type(o)))
+
+
+def serve(port: int = 8765, open_browser: bool = True, console: Console | None = None) -> ThreadingHTTPServer:
+    console = console or Console()
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(console))
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{port}/"
+    print(f"AutoNeuro console: {url}")
+    if open_browser:
+        webbrowser.open(url)
+    return httpd
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+    httpd = serve(port)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        httpd.shutdown()

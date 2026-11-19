@@ -1,0 +1,67 @@
+{
+  "chosen_point": [
+    -1.0
+  ],
+  "chosen_task_id": "fast_tap",
+  "candidate_coords": [
+    [
+      -1.0
+    ],
+    [
+      -0.5
+    ],
+    [
+      0.0
+    ],
+    [
+      0.5
+    ],
+    [
+      1.0
+    ]
+  ],
+  "selection_values": [
+    27.06887919862151,
+    26.143148538668694,
+    26.437432637976617,
+    26.968275172058718,
+    26.81759290782701
+  ],
+  "posterior_mean": [
+    -1.5835394876850477,
+    -1.0850282928978785,
+    0.3358431273138082,
+    1.1264824405214444,
+    1.033710919900194
+  ],
+  "posterior_variance": [
+    1.7410608346837742,
+    1.572274944380375,
+    1.4448583746981323,
+    1.4162393152925448,
+    1.4098989212241715
+  ],
+  "backend": {
+    "backend": "sklearn_gp",
+    "kernel": "WhiteKernel(noise_level=0.0555) + 1**2 * Matern(length_scale=0.548, nu=2)",
+    "fix_amplitude": true,
+    "nu": 2.0
+  },
+  "selection_policy": "ucb",
+  "observation_variances": null,
+  "calibration": {
+    "n_observations": 9,
+    "n_train": 6,
+    "n_holdout": 3,
+    "holdout": true,
+    "coverage_68": 0.3333333333333333,
+    "coverage_95": 0.3333333333333333,
+    "mean_abs_z": 2.518655531952174,
+    "posterior_sd_at_holdout": 0.5371921627059771,
+    "data_sd": 0.8228603600651384,
+    "degeneracy_flag": false,
+    "miscalibration_flag": true
+  },
+  "n_observations": 9,
+  "wall_clock": 1795084069.20643
+}

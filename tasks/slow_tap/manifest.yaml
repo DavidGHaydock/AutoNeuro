@@ -1,0 +1,7 @@
+task_id: slow_tap
+type: visual
+instructions: "Tap with your right index finger at a SLOW pace."
+response: {kind: rate, expected_rate: 1}   # taps per second, scored while the cross shows
+instructions_duration: 4
+stimuli:
+  - {file: fixation_cross.png, duration: 12.0, isi: 1.0}

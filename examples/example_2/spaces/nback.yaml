@@ -1,0 +1,37 @@
+# example_2: n-back load (0-3) by modality (letters -1, tones +1)
+dimensions:
+- load
+- modality
+tasks:
+- task: nback_0_letters
+  at:
+  - 0.0
+  - -1.0
+- task: nback_1_letters
+  at:
+  - 1.0
+  - -1.0
+- task: nback_2_letters
+  at:
+  - 2.0
+  - -1.0
+- task: nback_3_letters
+  at:
+  - 3.0
+  - -1.0
+- task: nback_0_tones
+  at:
+  - 0.0
+  - 1.0
+- task: nback_1_tones
+  at:
+  - 1.0
+  - 1.0
+- task: nback_2_tones
+  at:
+  - 2.0
+  - 1.0
+- task: nback_3_tones
+  at:
+  - 3.0
+  - 1.0

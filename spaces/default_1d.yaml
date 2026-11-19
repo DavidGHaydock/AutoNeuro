@@ -1,0 +1,8 @@
+# The February 2026 pilot space: one axis, five tasks from tasks/library.
+dimensions: [task_dimension]
+tasks:
+  - {task: fast_tap,          at: [-1.0]}
+  - {task: slow_tap,          at: [-0.5]}
+  - {task: rest,              at: [ 0.0]}
+  - {task: low_opac_checker,  at: [ 0.5]}
+  - {task: high_opac_checker, at: [ 1.0]}

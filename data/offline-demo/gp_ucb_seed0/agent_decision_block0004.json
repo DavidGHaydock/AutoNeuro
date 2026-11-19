@@ -1,0 +1,1 @@
+{"chosen_point": [0.5], "chosen_task_id": "low_opac_checker", "candidate_coords": [-1.0, -0.5, 0.0, 0.5, 1.0], "selection_values": null, "posterior_mean": null, "posterior_variance": null, "selection_policy": "burn_in", "n_observations": 4, "selection_ms": null, "wall_clock": 1795083712.941493}

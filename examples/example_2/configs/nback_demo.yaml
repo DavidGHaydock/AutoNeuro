@@ -1,0 +1,93 @@
+# example_2 demo: map the n-back space by the participant's d' (simulated scanner and participant)
+space: ../spaces/nback.yaml
+agent:
+  name: gp
+  params:
+    acquisition: ivr
+    len_scale_bounds: auto
+metric:
+  name: behaviour
+  params:
+    measure: d_prime
+run:
+  total_task_blocks: 20
+  burn_in:
+  - nback_0_letters
+  - nback_3_tones
+  - nback_3_letters
+  - nback_0_tones
+  block_regressor: level
+  logged_metrics:
+  - two_regions_glm_diff
+modality:
+  name: fmri
+  acquisition_source: simulated
+  tr_in_seconds: 1
+  n_dummy_seconds: 4
+  mask: visual_motor_parcellation.nii.gz
+  simulated_effects:
+    nback_0_letters:
+    - 0.02
+    - 0.008
+    nback_1_letters:
+    - 0.024
+    - 0.01
+    nback_2_letters:
+    - 0.028
+    - 0.012
+    nback_3_letters:
+    - 0.032
+    - 0.014
+    nback_0_tones:
+    - 0.0
+    - 0.008
+    nback_1_tones:
+    - 0.0
+    - 0.01
+    nback_2_tones:
+    - 0.0
+    - 0.012
+    nback_3_tones:
+    - 0.0
+    - 0.014
+  simulated_participant:
+    hit_rate: 0.9
+    false_alarm_rate: 0.05
+    rt_mean: 0.55
+    rt_sd: 0.12
+    seed: 1
+    by_task:
+      nback_0_letters:
+        hit_rate: 0.97
+        false_alarm_rate: 0.03
+        rt_mean: 0.45
+      nback_1_letters:
+        hit_rate: 0.86
+        false_alarm_rate: 0.06
+        rt_mean: 0.54
+      nback_2_letters:
+        hit_rate: 0.75
+        false_alarm_rate: 0.09
+        rt_mean: 0.63
+      nback_3_letters:
+        hit_rate: 0.64
+        false_alarm_rate: 0.12
+        rt_mean: 0.72
+      nback_0_tones:
+        hit_rate: 0.93
+        false_alarm_rate: 0.03
+        rt_mean: 0.45
+      nback_1_tones:
+        hit_rate: 0.82
+        false_alarm_rate: 0.06
+        rt_mean: 0.54
+      nback_2_tones:
+        hit_rate: 0.71
+        false_alarm_rate: 0.09
+        rt_mean: 0.63
+      nback_3_tones:
+        hit_rate: 0.6
+        false_alarm_rate: 0.12
+        rt_mean: 0.72
+presentation:
+  screen_number: 0

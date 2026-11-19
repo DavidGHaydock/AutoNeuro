@@ -1,0 +1,6 @@
+task_id: high_opac_checker
+type: visual
+instructions: "Focus on the fixation cross in the centre of the screen."
+instructions_duration: 4
+stimuli:
+  - {file: checkerboard_flicker_opacity_high_with_cross.gif, duration: 12.0, isi: 1.0}
