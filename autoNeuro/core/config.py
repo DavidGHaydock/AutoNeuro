@@ -38,6 +38,10 @@ class Config:
         "selection_policy": "ucb",              # ucb | ei | thompson | bald | kg
     })
 
+    # --- preprocessing module slot ---
+    preprocessing: str = "pipeline"     # pipeline | rigid_realign | mask | smoothing | nuisance_regressors
+    preprocessing_kwargs: Dict[str, Any] = field(default_factory=lambda: {})
+
     # --- new: metric kwargs (P0) ---
     metric_kwargs: Dict[str, Any] = field(default_factory=lambda: {"region_order": "cminusf"})
 

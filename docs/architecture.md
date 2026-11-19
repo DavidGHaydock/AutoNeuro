@@ -19,6 +19,7 @@ removed, or swapped without touching the rest of the pipeline.
 | Seam | Interface | Registry / config key | Code |
 |---|---|---|---|
 | **Search module** — selects the next task | `SearchStrategy` (surrogate + selection policy) + `SelectionPolicy` (incl. MES) + `SurrogateBackend` + `StoppingRule` + `DriftMonitor` (stream-level, B4) | `search_strategy` + `strategy_kwargs`, `stopping_rule` | `autoNeuro/search/` |
+| **Preprocessing module** — per-volume cleaning before the metric | `Preprocessor.preprocess(volume, meta) -> (volume, meta)`; steps: rigid realign, mask, smoothing, nuisance regressors; `preprocessing` + `preprocessing_kwargs` config keys | `autoNeuro/processing/preprocessing.py` |
 | **Metric module** — one value per block | `Metric.compute(data, design_matrix, meta) -> (value, uncertainty, aux)`; includes the sequential AR(1)-noise Kalman GLM (`two_regions_glm_kalman`, roadmap A2.4) | `target_metric` + `metric_kwargs` | `autoNeuro/processing/metrics/` |
 | **Task space** — the coordinate system of tasks | `TaskSpace.points`, `task_ids`, `coord_of/to_coord`, `kernel` | `task_space_type` + `task_space_kwargs` | `autoNeuro/core/task_space.py` |
 | **Volume source** — where volumes come from | `VolumeSource` yields `(volume, meta)` per TR | `volume_source` + `volume_source_kwargs` | `autoNeuro/processing/volume_sources/` |
