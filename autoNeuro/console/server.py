@@ -410,13 +410,30 @@ class Console:
                 means = np.array([float(values.get(t, 0.0)) for t in space.task_ids])
             source = Synthetic(space, means, noise_sd, "user")
         elif kind == "synthetic":
-            space = DiscreteSpace.from_summary(PAPER_SPACE)
             curve = str(env.get("curve") or "peaked")
             noise_sd = float(env.get("noise_sd") or RECORDED_NOISE_SD)
             spread = float(env.get("spread") or RECORDED_SPREAD)
-            source = next((s for s in synthetic_curves(space, noise_sd, spread) if s.name == curve), None)
-            if source is None:
-                raise ValueError(f"unknown synthetic curve {curve!r} (peaked, ramp, flat)")
+            space_file = env.get("space")
+            if space_file:
+                # a user-chosen experiment space: the same three curves, generalized
+                space = DiscreteSpace.from_file(self.repo / space_file)
+                space_name, space_path = Path(space_file).name, space_file
+                x = np.asarray(space.coordinates)[:, 0]
+                if curve == "peaked":
+                    peak_at = float(env.get("peak_at", x[min(3, len(x) - 1)]))
+                    width = max(space.nearest_neighbour_distance(), 1e-6)
+                    bump = np.exp(-0.5 * ((x - peak_at) / width) ** 2)
+                    means = (bump - bump.min()) / (bump.max() - bump.min()) * spread
+                elif curve == "ramp":
+                    means = (x - x.min()) / (x.max() - x.min()) * spread if x.max() > x.min() else np.zeros_like(x)
+                else:
+                    means = np.zeros_like(x)
+                source = Synthetic(space, means, noise_sd, curve)
+            else:
+                space = DiscreteSpace.from_summary(PAPER_SPACE)
+                source = next((s for s in synthetic_curves(space, noise_sd, spread) if s.name == curve), None)
+                if source is None:
+                    raise ValueError(f"unknown synthetic curve {curve!r} (peaked, ramp, flat)")
         else:
             run_dir = (self.repo / (env.get("run") or run)).resolve()
             if not run_dir.is_dir():

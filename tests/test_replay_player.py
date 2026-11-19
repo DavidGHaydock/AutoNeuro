@@ -224,3 +224,52 @@ def test_replay_blocks_carry_health():
     # the recorded runs sit in the paper's degenerate regime (noise maximal, ls at bounds)
     levels = {b["state"]["health"]["level"] for b in agent_blocks}
     assert levels & {"watch", "degenerate"}
+
+
+# ---------------------------------------------------------------- curves on user spaces
+def _two_d_space(tmp_path, n=6):
+    (tmp_path / "spaces").mkdir(exist_ok=True)
+    space = {"dimensions": ["a", "b"],
+             "tasks": [{"task": f"t{i}", "at": [i % 3, i // 3]} for i in range(n)]}
+    with open(tmp_path / "spaces" / "two.yaml", "w") as f:
+        __import__("yaml").safe_dump(space, f)
+    return "spaces/two.yaml"
+
+
+def test_console_replay_curve_on_user_space_peak(tmp_path):
+    space = _two_d_space(tmp_path)
+    console = Console(repo=tmp_path)
+    r = console.replay(None, {"name": "gp", "params": {}}, None, 30, 0,
+                       env={"kind": "synthetic", "curve": "peaked", "space": space, "noise_sd": 0.01})
+    assert r["space"]["name"] == "two.yaml"
+    assert len(r["space"]["tasks"]) == 6
+    by = {}
+    for b in r["blocks"]:
+        by.setdefault(b["task"], []).append(b["value"])
+    means = {t: float(np.mean(v)) for t, v in by.items()}
+    peak_task = max(means, key=means.get)
+    # the default peak sits on the 4th task's x (index 3): t3
+    assert peak_task == "t3"
+    assert means["t3"] > means[min(means, key=means.get)] + 1.0
+
+
+def test_console_replay_curve_on_user_space_ramp(tmp_path):
+    space = _two_d_space(tmp_path)
+    console = Console(repo=tmp_path)
+    r = console.replay(None, {"name": "random"}, None, 30, 0,
+                       env={"kind": "synthetic", "curve": "ramp", "space": space, "noise_sd": 0.01, "spread": 3.0})
+    by = {}
+    for b in r["blocks"]:
+        by.setdefault(b["task"], []).append(b["value"])
+    means = {t: float(np.mean(v)) for t, v in by.items()}
+    # ramp along axis 1: x = i % 3 -> t0/t3 (x0) lowest, t2/t5 (x2) highest
+    assert means["t2"] > means["t0"] + 1.0
+    assert means["t5"] > means["t3"] + 1.0
+
+
+def test_console_replay_curve_paper_space_unchanged():
+    console = Console(repo=REPO)
+    r = console.replay(None, {"name": "gp", "params": {"acquisition": "ucb"}}, None, 9, 0,
+                       env={"kind": "synthetic", "curve": "peaked"})
+    assert r["space"]["name"] == "paper_space.json"
+    assert len(r["space"]["tasks"]) == 5

@@ -1195,11 +1195,14 @@ function renderReplaySelects() {
   $("#rp-curve").value = S.replay.envCurve;
   $("#mon-replay-row").style.display = S.replay.envKind === "recorded" ? "" : "none";
   $("#mon-replay-curve").style.display = S.replay.envKind === "curve" ? "" : "none";
-  $("#rp-user-surface-row").hidden = S.replay.envKind !== "user";
-  if (S.replay.envKind === "user") {
+  const synthetic = S.replay.envKind !== "recorded";
+  $("#rp-user-surface-row").hidden = !synthetic;
+  if (synthetic) {
     const ssel = $("#rp-space"); ssel.innerHTML = "";
+    ssel.append(el("option", { value: "paper", text: "paper space (5 tasks, 1-D)",
+                               selected: S.replay.envSpace === null || S.replay.envSpace === "paper" }));
     for (const n of S.state.spaces) ssel.append(el("option", { value: n, text: n, selected: S.replay.envSpace === n }));
-    if (!S.replay.envSpace && S.state.spaces.length) S.replay.envSpace = S.state.spaces[0];
+    $("#rp-values").style.display = S.replay.envKind === "user" ? "" : "none";
     $("#rp-values").value = S.replay.envValues;
   }
 }
@@ -1261,9 +1264,14 @@ async function runReplay() {
   S.replay.seed = +$("#rp-seed").value || 0;
   let env;
   if (S.replay.envKind === "recorded") env = { kind: "recorded", run: S.replay.run };
-  else if (S.replay.envKind === "curve") env = { kind: "synthetic", curve: S.replay.envCurve };
+  else if (S.replay.envKind === "curve") {
+    env = { kind: "synthetic", curve: S.replay.envCurve };
+    if (S.replay.envSpace && S.replay.envSpace !== "paper") env.space = S.replay.envSpace;
+  }
   else {
-    env = { kind: "synthetic", surface: "user", space: S.replay.envSpace };
+    env = { kind: "synthetic", surface: "user",
+            space: (S.replay.envSpace && S.replay.envSpace !== "paper")
+                   ? S.replay.envSpace : "research/recorded_runs/paper_space.json" };
     const parts = $("#rp-values").value.split(",").map(s => s.trim()).filter(Boolean);
     const values = {}; let peak = null;
     for (const p of parts) {
