@@ -27,6 +27,7 @@
     <button data-page="agent"><span class="k">2</span>Agent</button>
     <button data-page="run"><span class="k">3</span>Run</button>
     <button data-page="mon"><span class="k">4</span>Monitor</button>
+    <button data-page="replay"><span class="k">5</span>Replay</button>
   </nav>
 
   <main>
@@ -159,6 +160,42 @@
         <section class="panel chart"><div class="hd">per volume <span class="r" id="ch-time-note"></span></div><div id="ch-time"></div></section>
         <section class="panel chart" id="resp-panel" hidden><div class="hd">responses <span class="r" id="ch-resp-note"></span></div><div id="ch-resp"></div><div class="ft" id="ch-resp-ft"></div></section>
 
+      </div>
+    </div>
+
+    <!-- 5 Replay -->
+    <div class="page" id="p-replay">
+      <div class="ctl boxed">
+        <span class="f"><span class="k">run</span><select id="rp-run" class="v" style="min-width:260px"></select></span>
+        <span class="f"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:150px"></select></span>
+        <span class="f"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
+        <span class="f"><span class="k">seed</span><input id="rp-seed" class="v w" value="0"></span>
+        <span class="f"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn">Replay ▶</button></span>
+        <span class="f right"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the current episode as the baseline for the next comparison">🔒 baseline</button></span>
+      </div>
+      <section class="panel">
+        <div class="hd">agent parameters</div>
+        <div class="params" id="rp-agent-params"></div>
+      </section>
+      <section class="panel">
+        <div class="hd">burn-in <span class="r dim small">comma-separated task ids · blank = the paper's list</span></div>
+        <div class="bd"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div>
+      </section>
+      <section class="panel">
+        <div class="bd actions">
+          <button class="btn" id="rp-step-back">|◀</button>
+          <button class="btn big" id="rp-play">▶</button>
+          <button class="btn" id="rp-step-fwd">▶|</button>
+          <input type="range" id="rp-slider" class="v grow" min="0" max="1" value="0" step="1" style="flex:1">
+          <span class="dim small" id="rp-pos">no episode</span>
+          <span class="seg" id="rp-speed"><span data-v="1" class="on">×1</span><span data-v="4">×4</span></span>
+        </div>
+        <div class="err" id="rp-err"></div>
+      </section>
+      <div class="charts">
+        <section class="panel chart"><div class="hd">task per block <span class="r" id="rp-tasks-note"></span></div><div id="rp-tasks"></div><div class="ft" id="rp-tasks-ft"></div></section>
+        <section class="panel chart"><div class="hd">metric per block <span class="r" id="rp-metric-note"></span></div><div id="rp-metric"></div></section>
+        <section class="panel chart"><div class="hd">agent estimate across the space <span class="r" id="rp-post-note"></span></div><div id="rp-post"></div><div class="decision" id="rp-decision"></div></section>
       </div>
     </div>
   </main>

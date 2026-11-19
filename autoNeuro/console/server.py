@@ -21,6 +21,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "autoNeuro"))
+sys.path.insert(0, str(REPO))  # research.benchmark resolves as a namespace package
 
 from agent.agent import make_agent, AGENTS, available_agents  # noqa: E402
 from core.config import RunConfig  # noqa: E402
@@ -330,6 +331,64 @@ class Console:
                 "n_decisions": len(decisions), "latest": latest, "timing": timing, "init_seconds": init,
                 "running": self.running() and self.proc_started is not None and (root.stat().st_mtime >= self.proc_started - 5)}
 
+    # ---------------------------------------------------------------- replay player
+    def replay_runs(self) -> list[dict]:
+        """The recorded runs the replay player can drive (independent of results_root)."""
+        from research.benchmark import RecordedRun, list_recorded_runs
+        root = self.repo / "research" / "recorded_runs"
+        if not root.is_dir():
+            return []
+        out = []
+        for p in sorted(list_recorded_runs(root)):
+            try:
+                run = RecordedRun(p)
+                out.append({"folder": str(p.relative_to(self.repo)), "name": p.name,
+                            "n_blocks": run.n_blocks_with_metric, "tasks": len(run.space)})
+            except Exception:
+                continue
+        return out
+
+    def replay(self, run: str, agent: dict, burn_in: list | None, blocks: int | None, seed: int) -> dict:
+        """One full replay episode through the benchmark engine (identical decisions),
+        with the agent's state captured after every agent-driven block."""
+        from research.benchmark import PAPER_BURN_IN, PAPER_SPACE, Replay, RecordedRun, build_agent, simulate_session
+        run_dir = (self.repo / run).resolve()
+        if not run_dir.is_dir():
+            raise FileNotFoundError(run)
+        rec = RecordedRun(run_dir)
+        source = Replay(rec)
+        space = DiscreteSpace.from_summary(PAPER_SPACE)
+        agent_name = str(agent.get("name") or "gp")
+        params = dict(agent.get("params") or {})
+        burn = list(burn_in or PAPER_BURN_IN)
+        known = set(space.task_ids)
+        missing = [t for t in burn if t not in known]
+        if missing:
+            raise ValueError(f"burn-in tasks not in the space: {missing}")
+        n = min(int(blocks or rec.n_blocks_with_metric), rec.n_blocks_with_metric)
+        ag = build_agent(agent_name, **params)
+        df = simulate_session(ag, source, space, n, burn, int(seed), label=agent_name, capture_state=True)
+        blocks_out = []
+        for i, row in df.iterrows():
+            task_id = space.task_ids[int(row["arm"])]
+            st = row["state"]
+            norm = None
+            if st is not None:
+                norm = normalise_decision(int(row["block"]) + 1,
+                                          {"agent_state": st, "optimum": {"discrete_task_id": task_id}})
+            blocks_out.append({"block": int(row["block"]) + 1, "task": task_id,
+                               "value": float(row["reward"]),
+                               "kind": "burn-in" if st is None else "agent",
+                               "decision_ms": None if st is None else float(row["decision_seconds"]) * 1000.0,
+                               "state": norm})
+        return {"run": run, "agent": {"name": agent_name, "params": params}, "seed": int(seed),
+                "n_blocks": n, "burn_in": burn,
+                "space": {"name": "paper_space.json", "path": "research/recorded_runs/paper_space.json",
+                          "dimensions": list(space.dimensions),
+                          "tasks": [{"task": t, "at": [float(c) for c in coord]}
+                                    for t, coord in zip(space.task_ids, space.coordinates)]},
+                "blocks": blocks_out}
+
     def space_of_run(self, root: Path) -> dict | None:
         name = None
         try:
@@ -526,6 +585,8 @@ def make_handler(console: Console):
                     return self._json(200, console.config(q["name"]))
                 if u.path == "/api/results":
                     return self._json(200, console.results(q["folder"]))
+                if u.path == "/api/replay/runs":
+                    return self._json(200, console.replay_runs())
                 if u.path == "/api/run":
                     return self._json(200, {**console.run_state(), "log": console.log_tail(int(q.get("n", 60)))})
                 if u.path == "/api/run/log":
@@ -551,6 +612,9 @@ def make_handler(console: Console):
                     return self._json(200, console.stop())
                 if u.path == "/api/run/log/save":
                     return self._json(200, {"saved": console.save_log()})
+                if u.path == "/api/replay":
+                    return self._json(200, console.replay(body["run"], body.get("agent") or {},
+                                                          body.get("burn_in"), body.get("blocks"), body.get("seed", 0)))
                 if u.path == "/api/task":
                     return self._json(200, {"folder": console.add_task(body)})
                 if u.path == "/api/open":

@@ -180,26 +180,41 @@ COLUMNS = ["agent", "env", "env_family", "seed", "block", "arm", "reward", "regr
 
 
 def simulate_session(agent: Agent, source, space: DiscreteSpace, n_blocks: int, burn_in: list[str], seed: int,
-                     label: str | None = None) -> pd.DataFrame:
-    """One row per block: the task chosen (arm), the value drawn (reward), regret, and decision time."""
+                     label: str | None = None, capture_state: bool = False) -> pd.DataFrame:
+    """One row per block: the task chosen (arm), the value drawn (reward), regret, and decision time.
+
+    capture_state=True additionally records the agent's state (agent.state()) after
+    every agent-driven decision (None for burn-in blocks) in a 'state' column — the
+    replay player's per-block posterior. Zero behaviour change when off: the other
+    columns are computed identically either way.
+    """
     rng = np.random.default_rng(seed)
     agent.reset(space, np.random.default_rng(seed + 1_000_003))
     best = float(np.max(source.true_means))
-    tasks, values, regret, secs = [], [], [], []
+    tasks, values, regret, secs, states = [], [], [], [], []
     for b in range(n_blocks):
         t0 = time.perf_counter()
+        state = None
         if b < len(burn_in):
             task = space.index_of(burn_in[b])
         else:
             agent.update(tasks, values, noise=[source.noise_sd] * len(values))
             task = int(agent.propose())
+            if capture_state:
+                state = agent.state()
         secs.append(time.perf_counter() - t0 if b >= len(burn_in) else 0.0)
         tasks.append(task)
         values.append(source.draw(task, rng))
         regret.append(best - float(source.true_means[task]))
-    return pd.DataFrame({"agent": label or agent.name, "env": source.name, "env_family": source.family, "seed": seed,
-                         "block": np.arange(n_blocks), "arm": tasks, "reward": values, "regret": regret,
-                         "cum_regret": np.cumsum(regret), "decision_seconds": secs}, columns=COLUMNS)
+        states.append(state)
+    frame = {"agent": label or agent.name, "env": source.name, "env_family": source.family, "seed": seed,
+             "block": np.arange(n_blocks), "arm": tasks, "reward": values, "regret": regret,
+             "cum_regret": np.cumsum(regret), "decision_seconds": secs}
+    columns = list(COLUMNS)
+    if capture_state:
+        frame["state"] = states
+        columns = columns + ["state"]
+    return pd.DataFrame(frame, columns=columns)
 
 
 # ---------------------------------------------------------------- the benchmark

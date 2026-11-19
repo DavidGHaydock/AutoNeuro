@@ -91,6 +91,7 @@ function showPage(id) {
   try { localStorage.setItem("an-page", id); } catch (e) {}
   if (id === "mon") pollResults();
   if (id === "run") pollRun();
+  if (id === "replay") renderReplayPage();
 }
 function tickClock() { $("#st-clock").textContent = new Date().toTimeString().slice(0, 8); }
 function renderAll() { renderStatus(); renderTasks(); renderSpace(); renderAgentPage(); renderRunPage(); renderResultsSelect(); }
@@ -782,12 +783,17 @@ async function pollResults() {
 }
 
 // task per block
-function drawTaskChart(r, sp) {
-  const box = $("#ch-tasks"); box.innerHTML = "";
-  const ft = $("#ch-tasks-ft"); ft.innerHTML = "";
-  if (!r.sequence.length) { box.append(el("div", { class: "empty", text: "no blocks yet" })); $("#ch-tasks-note").textContent = ""; return; }
+function drawTaskChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-tasks");
+  const ft = $(o.ft || "#ch-tasks-ft");
+  const note = $(o.note || "#ch-tasks-note");
+  box.innerHTML = "";
+  ft.innerHTML = "";
+  if (!r.sequence.length) { box.append(el("div", { class: "empty", text: "no blocks yet" })); note.textContent = ""; return; }
   const per = 25, gap = 3, h = 24, w = 17, rows = Math.ceil(r.sequence.length / per);
-  const W = 560, H = 12 + rows * (h + 18) + 2, bi = runBurnIn(r);
+  const base = o.baseline || null;
+  const baseRows = base ? Math.ceil(Math.min(base.length, r.sequence.length) / per) : 0;
+  const W = 560, H = 12 + (rows + baseRows) * (h + 18) + 2, bi = runBurnIn(r);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
   const flaggedSet = new Set(r.motion_blocks ? r.motion_blocks.blocks.filter(x => x.flagged).map(x => x.block) : []);
   r.sequence.forEach((t, i) => {
@@ -799,22 +805,39 @@ function drawTaskChart(r, sp) {
     if ((i + 1) % 5 === 0 || i === 0) g.append(text(x + w / 2, y + h + 12, String(i + 1), { "text-anchor": "middle" }));
     svg.append(g);
   });
+  if (base) {
+    const baseY0 = 12 + rows * (h + 18) + 4;
+    svg.append(text(2, baseY0 - 6, "baseline", { "text-anchor": "start", class: "lab" }));
+    base.slice(0, r.sequence.length).forEach((t, i) => {
+      const row = Math.floor(i / per), c = i % per, x = 22 + c * (w + gap), y = baseY0 + row * (h + 18);
+      const g = svgEl("g"); g.append(svgEl("title", {}, `baseline ${i + 1} · ${t}`));
+      g.append(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: "none", stroke: "var(--line-2)", "stroke-dasharray": "3 2" }));
+      svg.append(g);
+    });
+  }
   box.append(svg);
-  $("#ch-tasks-note").textContent = "colour = position on " + (sp ? sp.dimensions[0] : "axis 1");
+  note.textContent = "colour = position on " + (sp ? sp.dimensions[0] : "axis 1") + (base ? " · dashed band = baseline episode" : "");
   if (sp && sp.tasks.length <= MAX_GLYPHS) for (const t of [...sp.tasks].sort((a, b) => a.at[0] - b.at[0])) ft.append(el("span", {}, glyphIcon(t.task, sp), t.task));
   if (!sp || sp.tasks.length > MAX_GLYPHS) { const lo = sp ? Math.min(...sp.tasks.map(t => t.at[0])) : -1, hi = sp ? Math.max(...sp.tasks.map(t => t.at[0])) : 1; ft.append(el("span", {}, `${fmt(lo, 1)}`, el("span", { class: "cbar" }), `${fmt(hi, 1)} · hover a block for its id`)); }
   ft.append(el("span", { class: "dim", text: "grey = burn-in · struck = motion" }));
 }
 
 // metric per block
-function drawMetricChart(r, sp) {
-  const box = $("#ch-metric"); box.innerHTML = "";
+function drawMetricChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-metric");
+  const note = $(o.note || "#ch-metric-note");
+  box.innerHTML = "";
   if (!r.metrics.length) { box.append(el("div", { class: "empty", text: "no metric yet" })); return; }
   const W = 560, H = 170, L = 36, R = 340, top = 14, bot = 130, bi = runBurnIn(r), n = r.metrics.length;
   const lim = Math.max(1, Math.ceil(Math.max(...r.metrics.map(Math.abs))));
   const y = v => bot - (v + lim) / (2 * lim) * (bot - top), x = i => L + (R - L) * (n === 1 ? 0.5 : i / (n - 1));
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
   for (const v of [-lim, 0, lim]) { svg.append(svgEl("line", { x1: L, x2: R, y1: y(v), y2: y(v), stroke: v === 0 ? "var(--line-2)" : "var(--line)", "stroke-dasharray": v === 0 ? "" : "2 3" })); svg.append(text(L - 5, y(v) + 3, (v > 0 ? "+" : "") + v, { "text-anchor": "end" })); }
+  if (o.baseline && o.baseline.length) {
+    const pts = o.baseline.slice(0, n).map((v, i) => `${x(i)},${y(v)}`);
+    svg.append(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "var(--line-2)", "stroke-width": 1.2, "stroke-dasharray": "3 3" }));
+    svg.append(text(R - 2, top - 2, "dashed = baseline episode", { "text-anchor": "end", class: "lab" }));
+  }
   r.metrics.forEach((v, i) => { const t = r.sequence[i]; const g = svgEl("g"); g.append(svgEl("title", {}, `${i + 1} · ${t} · ${signed(v)}`)); if (i < bi) g.append(svgEl("circle", { cx: x(i), cy: y(v), r: 3, fill: "var(--ink-3)" })); else markFor(g, t, x(i), y(v), 3.6, sp); svg.append(g); });
   svg.append(text(x(0), bot + 13, "1", { "text-anchor": "middle" })); if (n > 1) svg.append(text(x(n - 1), bot + 13, String(n), { "text-anchor": "middle" }));
   // strip
@@ -832,7 +855,7 @@ function drawMetricChart(r, sp) {
   });
   if (rest.length) { const yy = top + 16 + show.length * 19; svg.append(text(sx - 12, yy + 3, "other", { "text-anchor": "end" })); svg.append(text(sx + sw + 6, yy + 3, "×" + rest.reduce((a, [, v]) => a + v.n, 0))); }
   box.append(svg);
-  $("#ch-metric-note").textContent = metricLabel(r);
+  note.textContent = metricLabel(r);
 }
 function metricLabel(r) {
   const rc = r.run_config, m = rc ? ((rc.metric || {}).name || rc.metric) : S.draft.metric.name;
@@ -845,10 +868,12 @@ function metricLabel(r) {
 }
 
 // the space with the agent's estimate
-function drawSpaceChart(r, sp) {
-  const box = $("#ch-post"); box.innerHTML = "";
+function drawSpaceChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-post");
+  const note = $(o.note || "#ch-post-note");
+  box.innerHTML = "";
   const L0 = r.latest;
-  if (!sp || !sp.tasks.length) { box.append(el("div", { class: "empty", text: "no space for this run" })); $("#ch-post-note").textContent = ""; return; }
+  if (!sp || !sp.tasks.length) { box.append(el("div", { class: "empty", text: "no space for this run" })); note.textContent = ""; return; }
   const ids = sp.tasks.map(t => t.task), coords = sp.tasks.map(t => t.at[0]);
   const visits = {}; r.sequence.forEach(t => { visits[t] = (visits[t] || 0) + 1; });
   const kind = L0 ? L0.kind : "none";
@@ -906,14 +931,14 @@ function drawSpaceChart(r, sp) {
   const legend = legend0 + levelNote;
   box.append(svg);
   box.append(el("div", { class: "ft", text: legend }));
-  $("#ch-post-note").textContent = L0 ? `after block ${L0.block}` + (kind === "none" ? " · no model" : "") : "no agent decision yet";
+  note.textContent = L0 ? `after block ${L0.block}` + (kind === "none" ? " · no model" : "") : "no agent decision yet";
 }
 function niceTicks(lo, hi, n) {
   const span = hi - lo || 1, raw = span / n, pow = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(s => s >= raw) || pow;
   const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6); return out;
 }
-function renderDecision(r) {
-  const box = $("#decision"); box.innerHTML = "";
+function renderDecision(r, o = {}) {
+  const box = $(o.box || "#decision"); box.innerHTML = "";
   const L0 = r.latest, sp = r.space || S.space; if (!L0 || !sp) return;
   const ids = sp.tasks.map(t => t.task);
   box.append(`block ${L0.block} → `, el("b", { text: L0.next || "—" }));
@@ -1056,3 +1081,114 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#results-select").addEventListener("change", pollResults);
   for (const s of $$("#live-seg span")) s.addEventListener("click", () => { S.live = s.dataset.v === "live"; renderLive(); if (S.live) pollResults(); });
 });
+
+// ================================================================
+// 5 Replay — interactive episode player (deterministic, scrubbable)
+// ================================================================
+S.replay = { runs: [], run: null, agent: { name: "gp", params: { acquisition: "ei" } },
+             blocks: null, seed: 0, seq: null, baseline: null, index: 0,
+             playing: false, speed: 1, timer: null, lock: true };
+
+async function renderReplayPage() {
+  if (!S.replay.runs.length) {
+    try { S.replay.runs = await api("/api/replay/runs"); } catch (e) { $("#rp-err").textContent = e.message; }
+  }
+  const sel = $("#rp-run"); sel.innerHTML = "";
+  for (const r of S.replay.runs) sel.append(el("option", { value: r.folder, text: `${r.folder} · ${r.n_blocks} blocks`, selected: S.replay.run === r.folder }));
+  if (!S.replay.run && S.replay.runs.length) S.replay.run = S.replay.runs[0].folder;
+  const asel = $("#rp-agent"); asel.innerHTML = "";
+  for (const n of Object.keys(S.state.agents)) asel.append(el("option", { value: n, text: n, selected: S.replay.agent.name === n }));
+  renderReplayAgentParams();
+  $("#rp-blocks").value = S.replay.blocks ?? "";
+  $("#rp-seed").value = S.replay.seed;
+  $("#rp-lock").classList.toggle("on", S.replay.lock);
+  renderReplayTransport();
+  if (S.replay.seq) renderReplayCharts();
+}
+
+function renderReplayAgentParams() {
+  const box = $("#rp-agent-params"); box.innerHTML = "";
+  const spec = S.state.agents[S.replay.agent.name] ? S.state.agents[S.replay.agent.name].params : [];
+  if (!spec.length) { box.append(pRow("parameters", null, el("div", { class: "ctl dim", text: "none" }))); return; }
+  const set = (k, v) => { S.replay.agent.params[k] = v; renderReplayAgentParams(); };
+  for (const p of spec) {
+    const cur = S.replay.agent.params[p.name] ?? p.default;
+    if (p.choices) {
+      box.append(pRow(label(p.name), p.name, el("div", { class: "ctl" }, seg(p.choices.map(v => ({ v })), cur, v => set(p.name, v))), HINTS[p.name + ":" + (cur ?? "")] || HINTS[p.name] || ""));
+    } else if (p.name === "sequence") {
+      box.append(pRow(label(p.name), p.name, el("div", { class: "ctl dim", text: "the burn-in list, then the space order" })));
+    } else {
+      box.append(numericRow(p.name, cur, v => set(p.name, v), p.default));
+    }
+  }
+}
+
+function replayPayload(B) {
+  const seq = S.replay.seq; if (!seq || !seq.n_blocks) return null;
+  B = Math.max(1, Math.min(seq.n_blocks, B || 0));
+  const bl = seq.blocks.slice(0, B);
+  const sequence = bl.map(b => b.task), metrics = bl.map(b => b.value);
+  const agg = {}; bl.forEach(b => { agg[b.task] = agg[b.task] || { n: 0, sum: 0 }; agg[b.task].n++; agg[b.task].sum += b.value; });
+  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
+  const last = seq.blocks[B - 1];
+  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null,
+           run_config: { agent: seq.agent, metric: { name: "recorded (replay)" }, burn_in: seq.burn_in || [],
+                         total_task_blocks: seq.n_blocks, tr: 1, n_dummy_seconds: 0 },
+           motion: [], motion_blocks: null, responses: null, timing: [], n_volumes: B,
+           running: false, started: null, block_seconds: null };
+}
+
+function renderReplayCharts() {
+  const r = replayPayload(S.replay.index); if (!r) return;
+  const sp = r.space;
+  const base = S.replay.baseline ? replayPayload(Math.min(S.replay.baseline.n_blocks, S.replay.index)) : null;
+  drawTaskChart(r, sp, { box: "#rp-tasks", ft: "#rp-tasks-ft", note: "#rp-tasks-note",
+                         baseline: base ? base.sequence : null });
+  drawMetricChart(r, sp, { box: "#rp-metric", note: "#rp-metric-note", baseline: base ? base.metrics : null });
+  drawSpaceChart(r, sp, { box: "#rp-post", note: "#rp-post-note" });
+  renderDecision(r, { box: "#rp-decision" });
+}
+
+function renderReplayTransport() {
+  const n = S.replay.seq ? S.replay.seq.n_blocks : 0;
+  const sl = $("#rp-slider"); sl.max = Math.max(1, n); sl.value = S.replay.index || 0; sl.disabled = !n;
+  $("#rp-pos").textContent = n ? `block ${S.replay.index}/${n}` : "no episode";
+  $("#rp-play").textContent = S.replay.playing ? "⏸" : "▶";
+  for (const s of $$("#rp-speed span")) s.classList.toggle("on", +s.dataset.v === S.replay.speed);
+}
+function stopReplayPlaying() { if (S.replay.timer) clearInterval(S.replay.timer); S.replay.timer = null; S.replay.playing = false; renderReplayTransport(); }
+function stepReplay(d) { if (!S.replay.seq) return; S.replay.index = Math.max(0, Math.min(S.replay.seq.n_blocks, S.replay.index + d)); renderReplayTransport(); renderReplayCharts(); }
+function playReplay() {
+  if (!S.replay.seq) return;
+  if (S.replay.playing) { stopReplayPlaying(); return; }
+  if (S.replay.index >= S.replay.seq.n_blocks) S.replay.index = 0;
+  S.replay.playing = true; renderReplayTransport();
+  const stepMs = Math.round(900 / S.replay.speed);
+  S.replay.timer = setInterval(() => { if (S.replay.index >= S.replay.seq.n_blocks) { stopReplayPlaying(); return; } stepReplay(1); }, stepMs);
+}
+async function runReplay() {
+  $("#rp-err").textContent = "";
+  const burn = $("#rp-burnin").value.split(",").map(s => s.trim()).filter(Boolean);
+  S.replay.blocks = $("#rp-blocks").value.trim() === "" ? null : +$("#rp-blocks").value;
+  S.replay.seed = +$("#rp-seed").value || 0;
+  const body = { run: S.replay.run, agent: S.replay.agent, burn_in: burn.length ? burn : null,
+                 blocks: S.replay.blocks, seed: S.replay.seed };
+  try {
+    const r = await api("/api/replay", body);
+    if (S.replay.lock && S.replay.seq) S.replay.baseline = S.replay.seq;
+    if (!S.replay.lock) S.replay.baseline = null;
+    S.replay.seq = r; S.replay.index = r.n_blocks;
+    stopReplayPlaying();
+    renderReplayTransport(); renderReplayCharts();
+  } catch (e) { $("#rp-err").textContent = e.message; }
+}
+
+$("#rp-run").addEventListener("change", e => { S.replay.run = e.target.value; });
+$("#rp-agent").addEventListener("change", e => { S.replay.agent = { name: e.target.value, params: {} }; renderReplayAgentParams(); });
+$("#rp-run-btn").addEventListener("click", runReplay);
+$("#rp-play").addEventListener("click", playReplay);
+$("#rp-step-back").addEventListener("click", () => stepReplay(-1));
+$("#rp-step-fwd").addEventListener("click", () => stepReplay(1));
+$("#rp-slider").addEventListener("input", e => { S.replay.index = +e.target.value; renderReplayTransport(); renderReplayCharts(); });
+$("#rp-lock").addEventListener("click", () => { S.replay.lock = !S.replay.lock; $("#rp-lock").classList.toggle("on", S.replay.lock); });
+for (const s of $$("#rp-speed span")) s.addEventListener("click", () => { S.replay.speed = +s.dataset.v; renderReplayTransport(); });
