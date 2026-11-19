@@ -4,11 +4,21 @@ import json
 import os
 
 
+def _maybe_loads(v):
+    """The legacy records store some dicts as JSON strings."""
+    if isinstance(v, str) and v.strip().startswith("{"):
+        try:
+            return json.loads(v)
+        except json.JSONDecodeError:
+            return v
+    return v
+
+
 def normalize_record(r):
     """Map both record schemas to the dashboard's field names: the search
     module's records and the scanner-original legacy records
-    ({acquisition, predictions, optimum})."""
-    out = dict(r)
+    ({acquisition, predictions, optimum}, string-encoded or dicts)."""
+    out = {k: _maybe_loads(v) for k, v in r.items()}
     if "chosen_task_id" not in out and isinstance(out.get("optimum"), dict):
         out["chosen_task_id"] = out["optimum"].get("discrete_task_id")
         out["chosen_point"] = out["optimum"].get("continuous_point")

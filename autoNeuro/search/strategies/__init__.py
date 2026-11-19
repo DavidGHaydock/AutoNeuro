@@ -5,10 +5,11 @@ from .policies import EIPolicy, ThompsonPolicy, BALDPolicy, KnowledgeGradientPol
 from .optuna import OptunaTPEStrategy, OptunaNSGA2Strategy
 from .botorch import SingleTaskGPBackend, FixedNoiseGPBackend, MultiTaskGPBackend
 from .cnp import CNPBackend
-from .bandit import LUCBStrategy, SuccessiveEliminationStrategy
+from .bandit import LUCBStrategy, SuccessiveEliminationStrategy, UCB1BanditStrategy, ThompsonBanditStrategy
 from .contextual import TemporalGPStrategy
 from .safe import SafeSearchStrategy
 from .portfolio import PortfolioStrategy, DEFAULT_POLICIES
+from .fixed import FixedSequenceStrategy
 from .deep import EnsembleMLPBackend, make_deep_strategy
 
 STRATEGY_REGISTRY = {
@@ -21,6 +22,9 @@ STRATEGY_REGISTRY = {
     "gp_fixednoise": GPFixedNoiseStrategy,
     "safe": SafeSearchStrategy,
     "portfolio": PortfolioStrategy,
+    "bandit_ucb1": UCB1BanditStrategy,
+    "bandit_thompson": ThompsonBanditStrategy,
+    "fixed": FixedSequenceStrategy,
     "deep_mlp": make_deep_strategy,
 }
 

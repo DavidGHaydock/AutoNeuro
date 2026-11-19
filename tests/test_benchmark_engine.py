@@ -50,7 +50,8 @@ def test_record_schema():
     engine = BenchmarkEngine(_ts(), surface=_surface, seeds=(0,), burn_in=5)
     rec = engine.run(n_blocks=20)[0]
     assert set(rec) == {"strategy", "seed", "final_cumulative_regret",
-                        "on_best_fraction", "mean_y", "trajectory", "record_dir"}
+                        "on_best_fraction", "mean_y", "trajectory", "record_dir",
+                        "mean_rank"}
 
 
 def test_validation():

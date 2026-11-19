@@ -102,3 +102,49 @@ class SuccessiveEliminationStrategy(EmpiricalBanditStrategy):
         pool = np.where(active)[0]
         cand = int(rng.choice(pool))
         return np.asarray(task_space.points)[cand], acq
+
+class UCB1BanditStrategy(EmpiricalBanditStrategy):
+    """UCB1 (Auer et al. 2002) over the per-task empirical means, exploration
+    constant c = 1 (the paper's battery setting)."""
+
+    name = "bandit_ucb1"
+
+    def __init__(self, c=1.0, seed=0):
+        super().__init__()
+        self.name = "bandit_ucb1"
+        self.c = float(c)
+        self.seed = int(seed)
+
+    def select_next(self, X, y, task_space, rng=None, y_var=None):
+        counts, mean, sd = self._stats(X, y, task_space)
+        n_total = counts.sum()
+        score = mean + self.c * np.sqrt(2.0 * np.log(max(n_total, 1)) / np.maximum(counts, 1e-12))
+        score[counts == 0] = np.inf             # pull unpulled tasks first
+        best = np.where(np.isclose(score, score.max()))[0]
+        rng = rng if rng is not None else np.random.default_rng(self.seed)
+        return task_space.points[rng.choice(best)], score
+
+
+class ThompsonBanditStrategy(EmpiricalBanditStrategy):
+    """Thompson sampling over per-task Gaussian posteriors, prior standard
+    deviation 10 (the paper's battery setting)."""
+
+    name = "bandit_thompson"
+
+    def __init__(self, prior_sd=10.0, seed=0):
+        super().__init__()
+        self.name = "bandit_thompson"
+        self.prior_sd = float(prior_sd)
+        self.seed = int(seed)
+
+    def select_next(self, X, y, task_space, rng=None, y_var=None):
+        counts, mean, sd = self._stats(X, y, task_space)
+        rng = rng if rng is not None else np.random.default_rng(self.seed)
+        # normal-normal conjugate with observation variance 1 (data units)
+        post_var = 1.0 / (1.0 / self.prior_sd ** 2 + counts)
+        post_mean = post_var * (mean * counts)
+        draws = rng.normal(post_mean, np.sqrt(post_var))
+        draws[counts == 0] = np.inf
+        best = np.where(np.isclose(draws, draws.max()))[0]
+        return task_space.points[rng.choice(best)], draws
+

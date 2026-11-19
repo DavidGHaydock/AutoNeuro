@@ -22,7 +22,11 @@ from .search.strategies import get_strategy
 class BenchmarkEngine:
     def __init__(self, task_space, surface=None, replay_values=None,
                  burn_in=5, noise_sd=0.0, strategy_names=None, seeds=(0, 1, 2),
-                 record_dir=None):
+                 record_dir=None, regret_mode="oracle", strategy_kwargs=None,
+                 strategy_specs=None):
+        if regret_mode not in ("oracle", "empirical"):
+            raise ValueError("regret_mode must be 'oracle' (true surface) or "
+                             "'empirical' (the paper's history-in-hand estimate)")
         self.task_space = task_space
         if surface is None and replay_values is None:
             raise ValueError("provide a surface or replay_values")
@@ -37,6 +41,10 @@ class BenchmarkEngine:
         self.strategy_names = list(strategy_names or ["gp_ucb", "random", "balanced"])
         self.seeds = tuple(seeds)
         self.record_dir = record_dir
+        self.regret_mode = regret_mode
+        self.strategy_kwargs = dict(strategy_kwargs or {})
+        # strategy_specs: label -> (registry_name, kwargs) for per-label configs
+        self.strategy_specs = dict(strategy_specs or {})
         self._record_counter = 0
 
     def _value(self, x):
@@ -49,10 +57,12 @@ class BenchmarkEngine:
 
     def run(self, n_blocks=30):
         records = []
-        for name in self.strategy_names:
+        for label in self.strategy_names:
+            reg_name, kwargs = self.strategy_specs.get(label, (label, self.strategy_kwargs))
             for seed in self.seeds:
                 rng = np.random.default_rng(seed)
-                strat = get_strategy(name)
+                strat = get_strategy(reg_name, **kwargs)
+                name = label
                 pts = np.asarray(self.task_space.points, float)
                 X, y, chosen = [], [], []
                 run_dir = None
@@ -71,13 +81,26 @@ class BenchmarkEngine:
                                            None, len(y), select_ms=None, burn_in=True)
                 best_true = max(self._value(p) for p in pts)
                 regret = 0.0
+                ranks = []
                 for b in range(self.burn_in, n_blocks):
                     t0 = time.time()
                     point, acq = strat.select_next(X, y, self.task_space, rng=rng)
                     select_ms = (time.time() - t0) * 1000.0
                     x = float(np.asarray(point).ravel()[0])
                     val = self._value(x) + rng.normal(0, self.noise_sd)
-                    regret += best_true - val
+                    if self.regret_mode == "oracle":
+                        regret += best_true - val
+                    else:
+                        running = np.array([np.mean(np.asarray(y)[np.array(chosen) == i])
+                                            if i in chosen else -np.inf for i in range(len(pts))])
+                        regret += max(running) - val
+                    # mean rank: rank of the chosen condition among the current
+                    # running per-task means (1 = best), the paper's rank metric
+                    if b > self.burn_in and len(chosen) > 1:
+                        running2 = {i: np.mean(np.asarray(y)[np.array(chosen) == i])
+                                    for i in set(chosen)}
+                        ch = chosen[-1]
+                        ranks.append(1 + sum(1 for v in running2.values() if v > running2[ch]))
                     X.append(x)
                     y.append(val)
                     chosen.append(int(np.argmin(np.abs(pts - x))))
@@ -89,6 +112,7 @@ class BenchmarkEngine:
                     if n_blocks > self.burn_in else float("nan")
                 records.append({
                     "strategy": name, "seed": seed,
+                    "mean_rank": float(np.mean(ranks)) if ranks else None,
                     "record_dir": run_dir,
                     "final_cumulative_regret": float(regret),
                     "on_best_fraction": float(on_best),

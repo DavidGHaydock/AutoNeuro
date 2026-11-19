@@ -429,3 +429,23 @@ One entry per git branch merged into `main`. Format:
   presented block) and the benchmark records measure selection_ms.
 - Tests: legacy-record normalisation, enriched state endpoint.
 - Full suite: 167 passed, 3 skipped.
+
+## testing/offline-tool — 2026-11-19 — the paper's offline tool, operational in the console + GUI
+- `autoNeuro/offline.py`: `load_recorded_run` (the recovered run pickles),
+  `replay_battery` (the paper's seven policies over a recorded run with the
+  history-in-hand regret definition, on-best fractions, mean ranks and
+  decision times), `ablate` (the one-change-at-a-time battery: kappa0,
+  schedule, length-scale bounds, smoothness, burn-in) and `ar1_reanalysis`
+  (attenuation ratio, best-task changes, rhos).
+- Strategies: `bandit_ucb1` (UCB1, c=1) and `bandit_thompson` (Thompson,
+  prior sd 10) + `fixed` (the paper's baselines), registered; the
+  BenchmarkEngine gained per-label strategy specs, the empirical
+  (history-in-hand) regret mode, mean ranks and selection timing.
+- Dashboard: `--runs` mode with a run selector, and the legacy records'
+  string-encoded dicts are parsed (real-run replay works).
+- CLI: `scripts/offline_tool.py replay|ablate` — prints the paper-style
+  summary and the `--runs` dashboard command.
+- Verified on a real recorded run (sub-01 run02 f-minus-c): the full battery
+  runs (gp_ucb regret 0.00 / on-best 1.00, bandits ~3.0-3.4 / 0.75, baselines
+  ~24.6-27.6 / 0.19).
+- Full suite: 172 passed, 3 skipped.

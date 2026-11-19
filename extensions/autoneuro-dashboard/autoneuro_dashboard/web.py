@@ -36,7 +36,7 @@ PAGE = """<!doctype html>
  @media(max-width:900px){.grid{grid-template-columns:1fr}}
 </style></head>
 <body>
-<header><div id="strip">loading…</div></header>
+<header><div id="strip">loading…</div><div style="padding-top:8px"><label style="font-size:12px;color:#9aa4b2">run </label><select id="runsel" style="background:#2a2d35;color:#e8e8e8;border:1px solid #3a3e48;border-radius:6px;padding:4px"></select></div></header>
 <div id="controls">
   <button id="play">pause</button>
   <button id="step">step</button>
@@ -120,7 +120,8 @@ async function loadPres(){
     if(e.event==="response"){const c=document.createElementNS("http://www.w3.org/2000/svg","circle");c.setAttribute("cx",x0);c.setAttribute("cy",70);c.setAttribute("r",4);c.setAttribute("fill","#ff6b6b");P.appendChild(c);}});
   const t2=document.createElementNS("http://www.w3.org/2000/svg","text");t2.setAttribute("x",6);t2.setAttribute("y",12);t2.textContent=`${data.n_events} events, ${data.n_responses} responses (red = response)`;P.appendChild(t2);
 }
-async function load(){const q=await fetch("/records");R=await q.json();i=R.length-1;draw();const s=await fetch("/state");const st=await s.json();$("strip").textContent=st.text||"(no telemetry)";loadQC();loadPres();}
+async function load(){const dir=new URLSearchParams(location.search).get("dir");const q=await fetch("/records"+(dir?"?dir="+dir:""));R=await q.json();i=R.length-1;draw();const s=await fetch("/state"+(dir?"?dir="+dir:""));const st=await s.json();$("strip").textContent=(st.text||"(no telemetry)")+(st.policy?"  ·  policy "+st.policy+(st.kappa!=null?" κ="+st.kappa:""):"");loadQC();loadPres();const rs=await fetch("/runs");const runs=await rs.json();const sel=$("runsel");sel.innerHTML="";runs.forEach(r=>{const o=document.createElement("option");o.value=r;o.textContent=r;sel.appendChild(o);});if(runs.length){sel.value=dir||runs[0];sel.style.display="";}else{sel.style.display="none";}}
+$("runsel").onchange=e=>{location.search="?dir="+e.target.value;};
 $("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"pause":"play";if(playing){timer=setInterval(()=>{if(i>=R.length-1){i=0;}else{i++;}draw();},1000/Math.max(1,$("speed").value));}else{clearInterval(timer);}};
 $("step").onclick=()=>{if(i<R.length-1)i++;draw();};
 $("block").oninput=e=>{i=+e.target.value;draw();};
@@ -132,6 +133,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
     directory = None
     telemetry = None      # path to a TelemetryEmitter JSONL (volume_qc events)
     presentation = None   # path to the PsychoPy plugin's presentation JSONL
+    runs_root = None      # when set: ?dir=<subdir> selects a run under the root
+
+    def _dir(self):
+        import urllib.parse
+        q = urllib.parse.urlparse(self.path).query
+        params = urllib.parse.parse_qs(q)
+        if self.runs_root:
+            sub = params.get("dir", [None])[0]
+            if sub:
+                path = os.path.join(self.runs_root, os.path.basename(sub))
+                return path if os.path.isdir(path) else self.runs_root
+            subs = sorted(os.listdir(self.runs_root))
+            return os.path.join(self.runs_root, subs[0]) if subs else self.runs_root
+        return self.directory
 
     def _qc_events(self):
         if not self.telemetry:
@@ -152,8 +167,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == "/records":
-            self._json(load_records(self.directory))
+        elif self.path.split("?")[0] == "/records":
+            self._json(load_records(self._dir()))
+        elif self.path.split("?")[0] == "/runs":
+            if self.runs_root:
+                self._json(sorted(os.listdir(self.runs_root)))
+            else:
+                self._json([])
         elif self.path == "/presentation":
             if not self.presentation:
                 self._json({"events": [], "n_events": 0, "n_responses": 0})
@@ -170,8 +190,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/qc":
             self._json({"thresholds": {"fd_mm": 0.5, "dvars_pct": 0.5},
                         "events": self._qc_events()})
-        elif self.path == "/state":
-            records = load_records(self.directory)
+        elif self.path.split("?")[0] == "/state":
+            records = load_records(self._dir())
             policy = None
             kappa = None
             for r in reversed(records):
@@ -211,14 +231,17 @@ def _delta_ms(records, k):
     return round(float(d) * 1000, 1) if d is not None else None
 
 
-def serve(directory, host="127.0.0.1", port=8055, telemetry=None, presentation=None):
+def serve(directory, host="127.0.0.1", port=8055, telemetry=None, presentation=None,
+          runs=False):
     """Start the dashboard server; returns (httpd, url). Call httpd.shutdown()
     to stop. The dashboard renders the decision records in `directory`, the
     per-volume QC telemetry at `telemetry` and the PsychoPy presentation log
-    at `presentation` (both optional)."""
+    at `presentation` (both optional). With `runs=True`, `directory` is a ROOT
+    of per-strategy run dirs and the page gains a run selector."""
     handler = type("Handler", (DashboardHandler,),
                    {"directory": directory, "telemetry": telemetry,
-                    "presentation": presentation})
+                    "presentation": presentation,
+                    "runs_root": directory if runs else None})
     httpd = ThreadingHTTPServer((host, port), handler)
     return httpd, f"http://{host}:{port}"
 
@@ -236,9 +259,12 @@ def main(argv=None):
                         help="PsychoPy plugin's presentation JSONL (the Presentation strip)")
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the browser automatically")
+    parser.add_argument("--runs", action="store_true",
+                        help="treat --replay as a ROOT of per-strategy run dirs "
+                             "(selector in the page)")
     args = parser.parse_args(argv)
     httpd, url = serve(args.dir, host=args.host, port=args.port, telemetry=args.telemetry,
-                       presentation=args.presentation)
+                       presentation=args.presentation, runs=args.runs)
     print(f"AutoNeuro dashboard: {url}  (replaying {args.dir}; Ctrl-C to stop)")
     if not args.no_browser:
         import threading
