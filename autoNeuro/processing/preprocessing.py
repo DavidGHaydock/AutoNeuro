@@ -25,12 +25,14 @@ class RigidRealignStep:
 
     name = "rigid_realign"
 
-    def __init__(self, downsample=4, max_iter=40, tolerance=1e-4):
+    def __init__(self, downsample=4, max_iter=40, tolerance=1e-4, refine=True):
         self.downsample = int(downsample)
         self.max_iter = int(max_iter)
         self.tolerance = float(tolerance)
+        self.refine = bool(refine)
         self._ref = None
         self._ref_full = None
+        self._ref_filtered = None
 
     def _euler(self, rx, ry, rz):
         cx, sx = np.cos(rx), np.sin(rx)
@@ -54,6 +56,7 @@ class RigidRealignStep:
         if self._ref is None:
             self._ref = ndimage.zoom(vol, 1.0 / self.downsample)
             self._ref_full = vol
+            self._ref_filtered = ndimage.spline_filter(vol, order=3)
             meta["motion"] = {"reference": True}
             return vol, meta
         small = ndimage.zoom(vol, 1.0 / self.downsample)
@@ -71,13 +74,23 @@ class RigidRealignStep:
         # back to full-resolution voxels, rotations are scale-free
         p_full = np.array([p[0] * self.downsample, p[1] * self.downsample,
                            p[2] * self.downsample, p[3], p[4], p[5]])
-        # refine stage: polish on the full-resolution volumes around the coarse fit
+        # refine stage: polish on the full-resolution volumes around the coarse
+        # fit, using a pre-filtered volume so the cubic spline is built once
+        vol_filt = ndimage.spline_filter(vol, order=3)
+        ref_filt = self._ref_filtered
+
         def cost_full(q):
-            return float(np.mean((self._apply(vol, q) - self._ref_full) ** 2))
-        res2 = minimize(cost_full, p_full, method="L-BFGS-B",
-                        bounds=[(q - 2, q + 2) for q in p_full[:3]] + [(-0.08, 0.08)] * 3,
-                        options={"maxiter": 20, "ftol": 1e-8, "gtol": 1e-8, "eps": 0.05})
-        p_full = res2.x
+            out = ndimage.affine_transform(vol_filt, self._euler(q[3], q[4], q[5]),
+                                           offset=0.5 * (np.asarray(vol.shape) - 1)
+                                           - self._euler(q[3], q[4], q[5]) @ (0.5 * (np.asarray(vol.shape) - 1))
+                                           + q[:3], order=3, prefilter=False)
+            return float(np.mean((out - ref_filt) ** 2))
+
+        if self.refine:
+            res2 = minimize(cost_full, p_full, method="L-BFGS-B",
+                            bounds=[(q - 2, q + 2) for q in p_full[:3]] + [(-0.08, 0.08)] * 3,
+                            options={"maxiter": 10, "ftol": 1e-8, "gtol": 1e-8, "eps": 0.1})
+            p_full = res2.x
         aligned = self._apply(vol, p_full)
         rms = float(np.sqrt(np.mean((aligned - self._ref_full) ** 2)))
         meta["motion"] = {"tx": float(p_full[0]), "ty": float(p_full[1]), "tz": float(p_full[2]),

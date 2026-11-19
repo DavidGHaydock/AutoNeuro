@@ -80,7 +80,7 @@ def main(argv=None):
 
     # 1) preprocessing module slot: realign -> mask -> nuisance
     pre = get_preprocessor("pipeline", steps=[
-        get_preprocessor("rigid_realign", downsample=2),
+        get_preprocessor("rigid_realign", downsample=4, refine=False),
         get_preprocessor("smoothing", fwhm_voxels=1.5),
         get_preprocessor("nuisance_regressors", nuisance_masks={"wm": masks["wm"],
                                                                 "csf": masks["csf"]}),
@@ -91,6 +91,8 @@ def main(argv=None):
         v, meta = pre.preprocess(vols[..., t])
         cleaned.append(v)
         motions.append(meta.get("motion"))
+        if (t + 1) % 10 == 0:
+            print(f"  realigned {t + 1}/{n_vols} volumes...", flush=True)
     print(f"preprocessing: {n_vols} volumes realigned; "
           f"mean |motion| = {np.abs([m['tx'] for m in motions if 'tx' in m]).mean():.2f} vox, "
           f"final RMS = {motions[-1]['rms']:.3f}")

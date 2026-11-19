@@ -217,10 +217,16 @@ def main(argv=None):
                         help="telemetry JSONL with volume_qc events (the QC panel)")
     parser.add_argument("--presentation", default=None,
                         help="PsychoPy plugin's presentation JSONL (the Presentation strip)")
+    parser.add_argument("--no-browser", action="store_true",
+                        help="do not open the browser automatically")
     args = parser.parse_args(argv)
     httpd, url = serve(args.dir, host=args.host, port=args.port, telemetry=args.telemetry,
                        presentation=args.presentation)
     print(f"AutoNeuro dashboard: {url}  (replaying {args.dir}; Ctrl-C to stop)")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
