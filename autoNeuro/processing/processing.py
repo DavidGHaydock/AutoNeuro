@@ -176,6 +176,13 @@ class FMRIProcessor(Preprocessor):
                 self._log_info(f"[PROC] voxel-wise: factor {voxel_grid['factor']} -> {voxel_grid['n']} voxels "
                                f"at {voxel_grid['size_mm']} mm")
             
+            # ----------------------------------------------------------------
+            # Optional SynthSeg segmentation (GM/WM/CSF; the paper's optional path)
+            # ----------------------------------------------------------------
+            synthseg_masks = None
+            if getattr(config, "synthseg", False):
+                synthseg_masks = self._synthseg_masks(brain, epi_first_vol)
+            
             # Save all necessary state for subsequent volumes
             preproc_state = {
                 "native_space_ref": stripped_native,
@@ -185,6 +192,8 @@ class FMRIProcessor(Preprocessor):
                 "voxel_grid": voxel_grid,
                 "stand_img_name": self.stand_img_name,
                 "native_to_standard_transform": native_to_standard_reg,
+                "synthseg_masks": synthseg_masks,
+                "wm_csf_means": [],
             }
             
             masked_img_vol = self._apply_mask(initial_vol, preproc_state)
@@ -194,6 +203,30 @@ class FMRIProcessor(Preprocessor):
         except Exception as e:
             self.error_handler.log_critical(e, "fMRI initialisation")
             raise
+
+    # -------------------------------------------------------------------------
+    # OPTIONAL SYTHSEG SEGMENTATION (first volume)
+    # -------------------------------------------------------------------------
+    def _synthseg_masks(self, brain: np.ndarray, epi_first_vol) -> dict:
+        """Segment the first EPI volume into GM / WM / CSF with SynthSeg.
+
+        WM and CSF masks are eroded (scipy binary erosion, one iteration) so
+        the three masks do not overlap, as the paper describes. Masks are saved
+        to the debug dir for QA and returned as boolean arrays in native space,
+        ready for the per-volume nuisance means used in the GLM downstream.
+        """
+        from processing.synthseg import SynthSegSegmenter, erode_mask
+        self._log_info("[PROC] Optional SynthSeg segmentation of the first EPI volume...")
+        masks = SynthSegSegmenter().segment(brain)
+        masks = {k: np.asarray(v, bool) for k, v in masks.items()}
+        masks["wm"] = erode_mask(masks["wm"], iterations=1)
+        masks["csf"] = erode_mask(masks["csf"], iterations=1)
+        for key in ("gm", "wm", "csf"):
+            img = ants.from_numpy(masks[key].astype(np.uint8),
+                                  spacing=epi_first_vol.spacing, direction=epi_first_vol.direction)
+            ants.image_write(img, os.path.join(self.debug_dir, f"synthseg_{key}.nii.gz"))
+        self._log_info("[PROC] SynthSeg GM/WM/CSF masks saved (WM/CSF eroded)")
+        return masks
 
     # -------------------------------------------------------------------------
     # REAL-TIME PREPROCESSING (subsequent volumes)
@@ -231,6 +264,13 @@ class FMRIProcessor(Preprocessor):
             )
             
             vol_registered = vol_in_native.numpy()
+            
+            # optional SynthSeg nuisance means (WM/CSF regressors for the GLM downstream)
+            synthseg_masks = preproc_state.get("synthseg_masks")
+            if synthseg_masks:
+                means = preproc_state.setdefault("wm_csf_means", [])
+                means.append([float(vol_registered[synthseg_masks["wm"]].mean()),
+                              float(vol_registered[synthseg_masks["csf"]].mean())])
             
             # Apply mask and return final volume
             masked_vol = self._apply_mask(vol_registered, preproc_state)

@@ -38,6 +38,7 @@ class Config:
     space_file: str = "spaces/default_1d.yaml"
     offline_data_dir: str = "Data/testData"
     mask_file: Optional[str] = "visual_motor_parcellation.nii.gz"
+    synthseg: bool = False  # optional SynthSeg GM/WM/CSF segmentation of the first EPI volume
     reference_image: Optional[str] = None
     voxel_size_mm: float = 4.0
     simulated_participant: Optional[dict] = None
@@ -191,6 +192,8 @@ class Config:
             self.simulated_effects = {k: tuple(v) for k, v in mod["simulated_effects"].items()}
         if "mask" in mod:
             self.mask_file = "none" if mod["mask"] in (None, "", "none", "None") else mod["mask"]
+        if "synthseg" in mod:
+            self.synthseg = bool(mod["synthseg"])
         pres = rc.presentation or {}
         for key in ("screen_number", "keypress_code"):
             if key in pres:

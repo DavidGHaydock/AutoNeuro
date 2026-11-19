@@ -172,6 +172,11 @@ class DataAcquisition:
                         self.logger.info("[DAQ] Sending processed volume to MAIN process...")
                         
                     # send to the main process
+                    wm_csf_mean = None
+                    if preproc_state is not None:
+                        means = preproc_state.get("wm_csf_means") or []
+                        if means:
+                            wm_csf_mean = means[-1]
                     data_conn.send({
                         "type": "volume",
                         "data": processed, # send the volume
@@ -179,6 +184,7 @@ class DataAcquisition:
                         "block_id": current_block_id, # current task block number
                         "task_name": task_name, #  current task, can be "dummy", or "None" during intermediates between blocks
                         "motion_params": motion_params,
+                        "wm_csf_mean": wm_csf_mean, # optional SynthSeg WM/CSF nuisance means
                     })
                         
                 except (BrokenPipeError, EOFError) as e:

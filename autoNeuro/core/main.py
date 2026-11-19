@@ -153,6 +153,7 @@ class Main:
             in_vol_block_ids = []
             in_vol_task_names = []
             in_vol_motion_params = []
+            in_vol_wm_csf_means = []  # optional SynthSeg WM/CSF nuisance means per volume
             task_design_matrices = {}
             task_blocks_visited_coords = []
             task_blocks_visited_metrics = []
@@ -198,6 +199,7 @@ class Main:
                     in_vol_block_ids.append(acq_block_id)
                     in_vol_task_names.append(acq_task_name)
                     in_vol_motion_params.append(motion_params)
+                    in_vol_wm_csf_means.append(incoming_vol.get("wm_csf_mean"))
                     
                     self._save_volume_data(in_vol_data, vol_idx, incoming_vol["data"])
                     save_pickle(in_vol_ids, 'vol_ids', self.base_results_folder)
@@ -433,6 +435,12 @@ class Main:
                             
                             # flatten each row to 1D
                             in_vol_data_arr = np.hstack(in_vol_data).T
+
+                            # optional SynthSeg nuisance regressors (per-volume WM/CSF means)
+                            if any(m is not None for m in in_vol_wm_csf_means):
+                                wm_mean = np.array([0.0 if m is None else float(m[0]) for m in in_vol_wm_csf_means])
+                                csf_mean = np.array([0.0 if m is None else float(m[1]) for m in in_vol_wm_csf_means])
+                                X = np.column_stack([X, wm_mean, csf_mean])
 
                             # drop dummy volumes; they were zeros and inflated the residuals (Feb runs had them in)
                             keep = np.array(in_vol_block_ids) != -1
