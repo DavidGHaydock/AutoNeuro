@@ -9,6 +9,10 @@ of post-burn-in blocks spent on the true-best condition, and the trajectory.
 This is the toolbox-side counterpart of the figure-generation benchmarks
 behind the paper's simulated demonstration.
 """
+import json
+import os
+import time
+
 import numpy as np
 
 from .core.task_space import DiscreteTaskSpace
@@ -17,7 +21,8 @@ from .search.strategies import get_strategy
 
 class BenchmarkEngine:
     def __init__(self, task_space, surface=None, replay_values=None,
-                 burn_in=5, noise_sd=0.0, strategy_names=None, seeds=(0, 1, 2)):
+                 burn_in=5, noise_sd=0.0, strategy_names=None, seeds=(0, 1, 2),
+                 record_dir=None):
         self.task_space = task_space
         if surface is None and replay_values is None:
             raise ValueError("provide a surface or replay_values")
@@ -31,6 +36,8 @@ class BenchmarkEngine:
         self.noise_sd = float(noise_sd)
         self.strategy_names = list(strategy_names or ["gp_ucb", "random", "balanced"])
         self.seeds = tuple(seeds)
+        self.record_dir = record_dir
+        self._record_counter = 0
 
     def _value(self, x):
         x0 = float(np.asarray(x, float).ravel()[0])
@@ -48,6 +55,10 @@ class BenchmarkEngine:
                 strat = get_strategy(name)
                 pts = np.asarray(self.task_space.points, float)
                 X, y, chosen = [], [], []
+                run_dir = None
+                if self.record_dir is not None:
+                    run_dir = os.path.join(self.record_dir, f"{name}_seed{seed}")
+                    os.makedirs(run_dir, exist_ok=True)
                 # experimenter-chosen burn-in: one presentation per point, cycled
                 for i in range(min(self.burn_in, len(pts))):
                     x = pts[i % len(pts)]
@@ -64,14 +75,42 @@ class BenchmarkEngine:
                     X.append(x)
                     y.append(val)
                     chosen.append(int(np.argmin(np.abs(pts - x))))
+                    if run_dir is not None:
+                        self._write_record(run_dir, strat, pts, x, acq, len(y))
                 best_idx = int(np.argmax([self._value(p) for p in pts]))
                 on_best = np.mean([c == best_idx for c in chosen[self.burn_in:]]) \
                     if n_blocks > self.burn_in else float("nan")
                 records.append({
                     "strategy": name, "seed": seed,
+                    "record_dir": run_dir,
                     "final_cumulative_regret": float(regret),
                     "on_best_fraction": float(on_best),
                     "mean_y": float(np.mean(y)),
                     "trajectory": chosen,
                 })
         return records
+
+    def _write_record(self, run_dir, strat, pts, x, acq, n_obs):
+        """Dashboard-readable decision record (the search module's schema)."""
+        backend = getattr(strat, "backend", None)
+        post = None
+        if backend is not None:
+            try:
+                post = backend.posterior(np.asarray(pts, float))
+            except Exception:
+                post = None
+        record = {
+            "chosen_point": [float(x)],
+            "chosen_task_id": None,
+            "candidate_coords": np.asarray(pts, float).ravel().tolist(),
+            "selection_values": np.asarray(acq, float).tolist(),
+            "posterior_mean": np.asarray(post.mean, float).tolist() if post is not None else None,
+            "posterior_variance": np.asarray(post.variance, float).tolist() if post is not None else None,
+            "selection_policy": getattr(strat, "selection_policy_name", getattr(strat, "name", None)),
+            "n_observations": int(n_obs),
+            "wall_clock": time.time(),
+        }
+        self._record_counter += 1
+        path = os.path.join(run_dir, f"agent_decision_block{self._record_counter:04d}.json")
+        with open(path, "w") as f:
+            json.dump(record, f)

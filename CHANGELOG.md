@@ -355,3 +355,18 @@ One entry per git branch merged into `main`. Format:
   vs random on the canonical surface (via the benchmark engine),
   reproducibility, registry.
 - Verification: `pytest tests/ -q` → 144 passed, 3 skipped.
+
+## feat/dashboard-plugin P2 — 2026-11-19 — offline web UI (the human's acceptance path)
+- `autoneuro_dashboard/web.py`: single-page offline dashboard — stdlib
+  ThreadingHTTPServer, inline HTML/CSS/vanilla-SVG (no CDN, no external
+  resources), TR-tier state strip, task-trajectory / selection-values /
+  posterior panels, replay controls (play/pause, step, speed, block slider).
+  `python -m autoneuro_dashboard --replay <run_dir>` serves it on
+  http://127.0.0.1:8055.
+- `autoNeuro/benchmark.py`: the engine now writes dashboard-readable
+  `agent_decision_block*.json` records (the search module's schema) when
+  `record_dir` is given — so an offline benchmark run replays straight into
+  the GUI.
+- Tests: `extensions/autoneuro-dashboard/tests/test_web_p2.py` — page serves
+  offline, state/records endpoints over a benchmark replay, 404 handling.
+- Verification: full suite → 153 passed, 3 skipped.
