@@ -74,7 +74,7 @@ async function boot() {
   if (!S.draft.run.burn_in.length && S.space) S.draft.run.burn_in = S.space.tasks.map(t => t.task);
   renderAll();
   for (const b of $$(".modes button")) b.addEventListener("click", () => showPage(b.dataset.page));
-  try { const p = localStorage.getItem("an-page"); if (p) showPage(p); } catch (e) {}
+  try { const p = localStorage.getItem("an-page"); if (p) showPage(p === "replay" ? "mon" : p); } catch (e) {}
   setInterval(tickClock, 1000); tickClock();
   setInterval(pollRun, 2000);
   setInterval(() => { if (S.page === "mon" && S.live) pollResults(); }, 2000);
@@ -91,7 +91,6 @@ function showPage(id) {
   try { localStorage.setItem("an-page", id); } catch (e) {}
   if (id === "mon") pollResults();
   if (id === "run") pollRun();
-  if (id === "replay") renderReplayPage();
 }
 function tickClock() { $("#st-clock").textContent = new Date().toTimeString().slice(0, 8); }
 function renderAll() { renderStatus(); renderTasks(); renderSpace(); renderAgentPage(); renderRunPage(); renderResultsSelect(); }
@@ -779,7 +778,11 @@ async function pollResults() {
   } else if (r.space && S.state.tasks.some(t => t.responses && r.space.tasks.some(z => z.task === t.id))) {
     ro.append(tile("responses", V("—"), "no presses scored yet"));
   }
-  drawTaskChart(r, sp); drawMetricChart(r, sp); drawSpaceChart(r, sp); drawTiming(r); renderDecision(r); drawResponses(r, sp);
+  // follow the newest block unless the human scrubbed back to inspect an earlier one
+  const nseq = r.sequence.length;
+  if (S.mon.index === null || S.mon.index >= nseq) S.mon.index = nseq;
+  renderTransport();
+  renderMonitorCharts(r);
 }
 
 // task per block
@@ -1082,28 +1085,97 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const s of $$("#live-seg span")) s.addEventListener("click", () => { S.live = s.dataset.v === "live"; renderLive(); if (S.live) pollResults(); });
 });
 
-// ================================================================
-// 5 Replay — interactive episode player (deterministic, scrubbable)
-// ================================================================
-S.replay = { runs: [], run: null, agent: { name: "gp", params: { acquisition: "ei" } },
-             blocks: null, seed: 0, seq: null, baseline: null, index: 0,
-             playing: false, speed: 1, timer: null, lock: true };
 
-async function renderReplayPage() {
-  if (!S.replay.runs.length) {
-    try { S.replay.runs = await api("/api/replay/runs"); } catch (e) { $("#rp-err").textContent = e.message; }
-  }
+// ================================================================
+// Monitor mode: live (results folders) or replay (recorded episodes),
+// one scrubber and one set of charts for both.
+// ================================================================
+S.mon = { mode: "live", index: null };   // index null = follow the newest block
+S.replay = { runs: [], run: null, agent: { name: "gp", params: { acquisition: "ei" } },
+             blocks: null, seed: 0, seq: null, baseline: null, playing: false, speed: 1, timer: null, lock: true };
+
+function monNBlocks() {
+  return S.mon.mode === "replay" ? (S.replay.seq ? S.replay.seq.n_blocks : 0)
+                                  : (S.results ? S.results.sequence.length : 0);
+}
+function monIndex() {
+  const n = monNBlocks();
+  return S.mon.index === null ? n : Math.max(0, Math.min(n, S.mon.index));
+}
+
+function livePayload(r, B) {
+  B = Math.max(1, Math.min(r.sequence.length, B));
+  const sequence = r.sequence.slice(0, B), metrics = r.metrics.slice(0, B);
+  const agg = {};
+  for (let i = 0; i < B; i++) { const t = sequence[i]; agg[t] = agg[t] || { n: 0, sum: 0 }; agg[t].n++; agg[t].sum += metrics[i] || 0; }
+  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
+  const dec = (r.decisions || {})[B];
+  return { sequence, metrics, by_task, space: r.space || S.space, latest: dec || null,
+           run_config: r.run_config, motion: r.motion, motion_blocks: r.motion_blocks,
+           responses: r.responses, timing: r.timing, n_volumes: r.n_volumes,
+           running: r.running, started: r.started, block_seconds: r.block_seconds };
+}
+
+function replayPayload(B) {
+  const seq = S.replay.seq; if (!seq || !seq.n_blocks) return null;
+  B = Math.max(1, Math.min(seq.n_blocks, B || 0));
+  const bl = seq.blocks.slice(0, B);
+  const sequence = bl.map(b => b.task), metrics = bl.map(b => b.value);
+  const agg = {}; bl.forEach(b => { agg[b.task] = agg[b.task] || { n: 0, sum: 0 }; agg[b.task].n++; agg[b.task].sum += b.value; });
+  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
+  const last = seq.blocks[B - 1];
+  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null,
+           run_config: { agent: seq.agent, metric: { name: "recorded (replay)" }, burn_in: seq.burn_in || [],
+                         total_task_blocks: seq.n_blocks, tr: 1, n_dummy_seconds: 0 },
+           motion: [], motion_blocks: null, responses: null, timing: [], n_volumes: B,
+           running: false, started: null, block_seconds: null };
+}
+
+function monPayload() {
+  const n = monNBlocks(); if (!n) return null;
+  const B = monIndex();
+  return S.mon.mode === "replay" ? replayPayload(B) : livePayload(S.results, B);
+}
+
+function baselineOf(p) {
+  if (S.mon.mode !== "replay" || !S.replay.baseline) return null;
+  const B = p.sequence.length;
+  const bl = S.replay.baseline.blocks.slice(0, B);
+  return { sequence: bl.map(b => b.task), metrics: bl.map(b => b.value) };
+}
+
+function renderMonitorCharts(r) {
+  const p = monPayload(); if (!p || !p.space) return;
+  const base = baselineOf(p);
+  drawTaskChart(p, p.space, { baseline: base ? base.sequence : null });
+  drawMetricChart(p, p.space, { baseline: base ? base.metrics : null });
+  drawSpaceChart(p, p.space, {});
+  renderDecision(p, {});
+  if (S.mon.mode === "live" && r) { drawTiming(r); drawResponses(r, r.space || S.space); }
+}
+
+function renderTransport() {
+  const n = monNBlocks(), replay = S.mon.mode === "replay";
+  const sl = $("#rp-slider"); sl.max = Math.max(1, n); sl.value = monIndex(); sl.disabled = !n;
+  const following = S.mon.index === null || S.mon.index >= n;
+  $("#rp-pos").textContent = n ? `block ${monIndex()}/${n}` + (replay ? "" : (following ? " · following" : " · scrubbed")) : "no data";
+  $("#rp-play").textContent = S.replay.playing ? "⏸" : "▶";
+  $("#rp-play").style.display = replay ? "" : "none";
+  $("#rp-step-back").style.display = replay ? "" : "none";
+  $("#rp-step-fwd").style.display = replay ? "" : "none";
+  $("#rp-speed").style.display = replay ? "" : "none";
+  for (const s of $$("#rp-speed span")) s.classList.toggle("on", +s.dataset.v === S.replay.speed);
+}
+
+function renderReplaySelects() {
   const sel = $("#rp-run"); sel.innerHTML = "";
   for (const r of S.replay.runs) sel.append(el("option", { value: r.folder, text: `${r.folder} · ${r.n_blocks} blocks`, selected: S.replay.run === r.folder }));
   if (!S.replay.run && S.replay.runs.length) S.replay.run = S.replay.runs[0].folder;
   const asel = $("#rp-agent"); asel.innerHTML = "";
   for (const n of Object.keys(S.state.agents)) asel.append(el("option", { value: n, text: n, selected: S.replay.agent.name === n }));
-  renderReplayAgentParams();
   $("#rp-blocks").value = S.replay.blocks ?? "";
   $("#rp-seed").value = S.replay.seed;
   $("#rp-lock").classList.toggle("on", S.replay.lock);
-  renderReplayTransport();
-  if (S.replay.seq) renderReplayCharts();
 }
 
 function renderReplayAgentParams() {
@@ -1123,51 +1195,39 @@ function renderReplayAgentParams() {
   }
 }
 
-function replayPayload(B) {
-  const seq = S.replay.seq; if (!seq || !seq.n_blocks) return null;
-  B = Math.max(1, Math.min(seq.n_blocks, B || 0));
-  const bl = seq.blocks.slice(0, B);
-  const sequence = bl.map(b => b.task), metrics = bl.map(b => b.value);
-  const agg = {}; bl.forEach(b => { agg[b.task] = agg[b.task] || { n: 0, sum: 0 }; agg[b.task].n++; agg[b.task].sum += b.value; });
-  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
-  const last = seq.blocks[B - 1];
-  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null,
-           run_config: { agent: seq.agent, metric: { name: "recorded (replay)" }, burn_in: seq.burn_in || [],
-                         total_task_blocks: seq.n_blocks, tr: 1, n_dummy_seconds: 0 },
-           motion: [], motion_blocks: null, responses: null, timing: [], n_volumes: B,
-           running: false, started: null, block_seconds: null };
+function setMonMode(mode) {
+  S.mon.mode = mode; S.mon.index = null;
+  for (const s of $$("#mon-mode span")) s.classList.toggle("on", s.dataset.v === mode);
+  const replay = mode === "replay";
+  $("#mon-live-row").style.display = replay ? "none" : "";
+  $("#mon-live-row2").style.display = replay ? "none" : "";
+  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row3", "mon-replay-row4", "mon-replay-row5", "mon-replay-row6"])
+    $("#" + id).style.display = replay ? "" : "none";
+  $("#mon-replay-settings").hidden = !replay;
+  $("#readouts").style.display = replay ? "none" : "";
+  $("#ch-time-panel").style.display = replay ? "none" : "";
+  $("#resp-panel").style.display = replay ? "none" : "";
+  if (replay) {
+    if (!S.replay.runs.length) api("/api/replay/runs").then(rs => { S.replay.runs = rs; renderReplaySelects(); }).catch(() => {});
+    renderReplaySelects(); renderReplayAgentParams();
+    if (S.replay.seq) renderMonitorCharts(null);
+  } else {
+    if (S.results) { S.mon.index = S.results.sequence.length; renderMonitorCharts(S.results); } else pollResults();
+  }
+  renderTransport();
 }
 
-function renderReplayCharts() {
-  const r = replayPayload(S.replay.index); if (!r) return;
-  const sp = r.space;
-  const base = S.replay.baseline ? replayPayload(Math.min(S.replay.baseline.n_blocks, S.replay.index)) : null;
-  drawTaskChart(r, sp, { box: "#rp-tasks", ft: "#rp-tasks-ft", note: "#rp-tasks-note",
-                         baseline: base ? base.sequence : null });
-  drawMetricChart(r, sp, { box: "#rp-metric", note: "#rp-metric-note", baseline: base ? base.metrics : null });
-  drawSpaceChart(r, sp, { box: "#rp-post", note: "#rp-post-note" });
-  renderDecision(r, { box: "#rp-decision" });
-}
-
-function renderReplayTransport() {
-  const n = S.replay.seq ? S.replay.seq.n_blocks : 0;
-  const sl = $("#rp-slider"); sl.max = Math.max(1, n); sl.value = S.replay.index || 0; sl.disabled = !n;
-  $("#rp-pos").textContent = n ? `block ${S.replay.index}/${n}` : "no episode";
-  $("#rp-play").textContent = S.replay.playing ? "⏸" : "▶";
-  for (const s of $$("#rp-speed span")) s.classList.toggle("on", +s.dataset.v === S.replay.speed);
-}
-function stopReplayPlaying() { if (S.replay.timer) clearInterval(S.replay.timer); S.replay.timer = null; S.replay.playing = false; renderReplayTransport(); }
-function stepReplay(d) { if (!S.replay.seq) return; S.replay.index = Math.max(0, Math.min(S.replay.seq.n_blocks, S.replay.index + d)); renderReplayTransport(); renderReplayCharts(); }
+function stopReplayPlaying() { if (S.replay.timer) clearInterval(S.replay.timer); S.replay.timer = null; S.replay.playing = false; renderTransport(); }
+function stepMon(d) { const n = monNBlocks(); if (!n) return; S.mon.index = Math.max(0, Math.min(n, monIndex() + d)); renderTransport(); renderMonitorCharts(S.results); }
 function playReplay() {
-  if (!S.replay.seq) return;
+  if (S.mon.mode !== "replay" || !S.replay.seq) return;
   if (S.replay.playing) { stopReplayPlaying(); return; }
-  if (S.replay.index >= S.replay.seq.n_blocks) S.replay.index = 0;
-  S.replay.playing = true; renderReplayTransport();
+  if (monIndex() >= S.replay.seq.n_blocks) S.mon.index = 0;
+  S.replay.playing = true; renderTransport();
   const stepMs = Math.round(900 / S.replay.speed);
-  S.replay.timer = setInterval(() => { if (S.replay.index >= S.replay.seq.n_blocks) { stopReplayPlaying(); return; } stepReplay(1); }, stepMs);
+  S.replay.timer = setInterval(() => { if (monIndex() >= S.replay.seq.n_blocks) { stopReplayPlaying(); return; } stepMon(1); }, stepMs);
 }
 async function runReplay() {
-  $("#rp-err").textContent = "";
   const burn = $("#rp-burnin").value.split(",").map(s => s.trim()).filter(Boolean);
   S.replay.blocks = $("#rp-blocks").value.trim() === "" ? null : +$("#rp-blocks").value;
   S.replay.seed = +$("#rp-seed").value || 0;
@@ -1177,18 +1237,20 @@ async function runReplay() {
     const r = await api("/api/replay", body);
     if (S.replay.lock && S.replay.seq) S.replay.baseline = S.replay.seq;
     if (!S.replay.lock) S.replay.baseline = null;
-    S.replay.seq = r; S.replay.index = r.n_blocks;
+    S.replay.seq = r; S.mon.index = r.n_blocks;
     stopReplayPlaying();
-    renderReplayTransport(); renderReplayCharts();
-  } catch (e) { $("#rp-err").textContent = e.message; }
+    renderTransport(); renderMonitorCharts(null);
+  } catch (e) { $("#mon-note").textContent = e.message; }
 }
 
+for (const s of $$("#mon-mode span")) s.addEventListener("click", () => setMonMode(s.dataset.v));
 $("#rp-run").addEventListener("change", e => { S.replay.run = e.target.value; });
 $("#rp-agent").addEventListener("change", e => { S.replay.agent = { name: e.target.value, params: {} }; renderReplayAgentParams(); });
 $("#rp-run-btn").addEventListener("click", runReplay);
 $("#rp-play").addEventListener("click", playReplay);
-$("#rp-step-back").addEventListener("click", () => stepReplay(-1));
-$("#rp-step-fwd").addEventListener("click", () => stepReplay(1));
-$("#rp-slider").addEventListener("input", e => { S.replay.index = +e.target.value; renderReplayTransport(); renderReplayCharts(); });
+$("#rp-step-back").addEventListener("click", () => stepMon(-1));
+$("#rp-step-fwd").addEventListener("click", () => stepMon(1));
+$("#rp-slider").addEventListener("input", e => { S.mon.index = +e.target.value; renderTransport(); renderMonitorCharts(S.results); });
 $("#rp-lock").addEventListener("click", () => { S.replay.lock = !S.replay.lock; $("#rp-lock").classList.toggle("on", S.replay.lock); });
-for (const s of $$("#rp-speed span")) s.addEventListener("click", () => { S.replay.speed = +s.dataset.v; renderReplayTransport(); });
+for (const s of $$("#rp-speed span")) s.addEventListener("click", () => { S.replay.speed = +s.dataset.v; renderTransport(); });
+setMonMode("live");

@@ -264,10 +264,13 @@ class Console:
                         decisions[int(m.group(1))] = json.load(fh)
                 except Exception:
                     pass
-        latest = None
-        if decisions:
-            B, d = max(decisions.items())
-            latest = normalise_decision(B, d)
+        normalised = {}
+        for B, d in decisions.items():
+            try:
+                normalised[int(B)] = normalise_decision(int(B), d)
+            except Exception:
+                pass
+        latest = normalised.get(max(normalised)) if normalised else None
         timing, init = [], None
         log = root / "logs" / "Acquisition.log"
         if log.exists():
@@ -328,7 +331,7 @@ class Console:
                 "started": started, "block_seconds": self.block_seconds(run_cfg, space),
                 "metrics": metric_list,
                 "coords": [list(map(float, c)) for c in coords] if coords is not None else [],
-                "n_decisions": len(decisions), "latest": latest, "timing": timing, "init_seconds": init,
+                "n_decisions": len(decisions), "latest": latest, "decisions": normalised, "timing": timing, "init_seconds": init,
                 "running": self.running() and self.proc_started is not None and (root.stat().st_mtime >= self.proc_started - 5)}
 
     # ---------------------------------------------------------------- replay player

@@ -27,7 +27,6 @@
     <button data-page="agent"><span class="k">2</span>Agent</button>
     <button data-page="run"><span class="k">3</span>Run</button>
     <button data-page="mon"><span class="k">4</span>Monitor</button>
-    <button data-page="replay"><span class="k">5</span>Replay</button>
   </nav>
 
   <main>
@@ -148,54 +147,42 @@
     <!-- 4 Monitor -->
     <div class="page one" id="p-mon">
       <div class="ctl boxed">
-        <span class="f"><span class="k">results</span><select id="results-select" class="v" style="min-width:240px"></select></span>
-        <span class="f"><span class="k">refresh</span><span class="seg" id="live-seg"><span data-v="live" class="on">live</span><span data-v="off">off</span></span></span>
+        <span class="f"><span class="k">mode</span><span class="seg" id="mon-mode"><span data-v="live" class="on">live</span><span data-v="replay">replay</span></span></span>
+        <span class="f" id="mon-live-row"><span class="k">results</span><select id="results-select" class="v" style="min-width:240px"></select></span>
+        <span class="f" id="mon-live-row2"><span class="k">refresh</span><span class="seg" id="live-seg"><span data-v="live" class="on">live</span><span data-v="off">off</span></span></span>
+        <span class="f" id="mon-replay-row"><span class="k">run</span><select id="rp-run" class="v" style="min-width:240px"></select></span>
+        <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
+        <span class="f" id="mon-replay-row3"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
+        <span class="f" id="mon-replay-row4"><span class="k">seed</span><input id="rp-seed" class="v w" value="0"></span>
+        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn">Replay ▶</button></span>
+        <span class="f right" id="mon-replay-row6"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the current episode as the baseline for the next comparison">🔒 baseline</button></span>
         <span class="right dim small" id="mon-note"></span>
       </div>
-      <div class="tiles" id="readouts"></div>
-      <div class="charts">
-        <section class="panel chart"><div class="hd">task per block <span class="r" id="ch-tasks-note"></span></div><div id="ch-tasks"></div><div class="ft" id="ch-tasks-ft"></div></section>
-        <section class="panel chart"><div class="hd">metric per block <span class="r" id="ch-metric-note"></span></div><div id="ch-metric"></div></section>
-        <section class="panel chart"><div class="hd">agent estimate across the space <span class="r" id="ch-post-note"></span></div><div id="ch-post"></div><div class="decision" id="decision"></div></section>
-        <section class="panel chart"><div class="hd">per volume <span class="r" id="ch-time-note"></span></div><div id="ch-time"></div></section>
-        <section class="panel chart" id="resp-panel" hidden><div class="hd">responses <span class="r" id="ch-resp-note"></span></div><div id="ch-resp"></div><div class="ft" id="ch-resp-ft"></div></section>
-
-      </div>
-    </div>
-
-    <!-- 5 Replay -->
-    <div class="page" id="p-replay">
-      <div class="ctl boxed">
-        <span class="f"><span class="k">run</span><select id="rp-run" class="v" style="min-width:260px"></select></span>
-        <span class="f"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:150px"></select></span>
-        <span class="f"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
-        <span class="f"><span class="k">seed</span><input id="rp-seed" class="v w" value="0"></span>
-        <span class="f"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn">Replay ▶</button></span>
-        <span class="f right"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the current episode as the baseline for the next comparison">🔒 baseline</button></span>
-      </div>
-      <section class="panel">
-        <div class="hd">agent parameters</div>
-        <div class="params" id="rp-agent-params"></div>
+      <section class="panel" id="mon-replay-settings" hidden>
+        <div class="hd">replay settings</div>
+        <div class="bd">
+          <div class="params" id="rp-agent-params"></div>
+          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = the paper's list</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
+        </div>
       </section>
-      <section class="panel">
-        <div class="hd">burn-in <span class="r dim small">comma-separated task ids · blank = the paper's list</span></div>
-        <div class="bd"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div>
-      </section>
-      <section class="panel">
+      <section class="panel" id="mon-transport">
         <div class="bd actions">
           <button class="btn" id="rp-step-back">|◀</button>
           <button class="btn big" id="rp-play">▶</button>
           <button class="btn" id="rp-step-fwd">▶|</button>
           <input type="range" id="rp-slider" class="v grow" min="0" max="1" value="0" step="1" style="flex:1">
-          <span class="dim small" id="rp-pos">no episode</span>
+          <span class="dim small" id="rp-pos">no data</span>
           <span class="seg" id="rp-speed"><span data-v="1" class="on">×1</span><span data-v="4">×4</span></span>
         </div>
-        <div class="err" id="rp-err"></div>
       </section>
+      <div class="tiles" id="readouts"></div>
       <div class="charts">
-        <section class="panel chart"><div class="hd">task per block <span class="r" id="rp-tasks-note"></span></div><div id="rp-tasks"></div><div class="ft" id="rp-tasks-ft"></div></section>
-        <section class="panel chart"><div class="hd">metric per block <span class="r" id="rp-metric-note"></span></div><div id="rp-metric"></div></section>
-        <section class="panel chart"><div class="hd">agent estimate across the space <span class="r" id="rp-post-note"></span></div><div id="rp-post"></div><div class="decision" id="rp-decision"></div></section>
+        <section class="panel chart"><div class="hd">task per block <span class="r" id="ch-tasks-note"></span></div><div id="ch-tasks"></div><div class="ft" id="ch-tasks-ft"></div></section>
+        <section class="panel chart"><div class="hd">metric per block <span class="r" id="ch-metric-note"></span></div><div id="ch-metric"></div></section>
+        <section class="panel chart"><div class="hd">agent estimate across the space <span class="r" id="ch-post-note"></span></div><div id="ch-post"></div><div class="decision" id="decision"></div></section>
+        <section class="panel chart" id="ch-time-panel"><div class="hd">per volume <span class="r" id="ch-time-note"></span></div><div id="ch-time"></div></section>
+        <section class="panel chart" id="resp-panel" hidden><div class="hd">responses <span class="r" id="ch-resp-note"></span></div><div id="ch-resp"></div><div class="ft" id="ch-resp-ft"></div></section>
+
       </div>
     </div>
   </main>
