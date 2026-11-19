@@ -117,3 +117,21 @@ def test_bridge_tails_presentation_log(tmp_path):
     assert out["n_responses"] == 1
     assert out["events"][1]["event"] == "stimulus"
     assert out["events"][2]["key"] == "space"
+
+
+def test_timing_gate_headless():
+    """The spec's §6.2 timing discipline, headless: event durations are
+    respected and per-event executor overhead is small."""
+    import time
+    from autoneuro_psychopy.backend import PsychoPyPresentationBackend, HeadlessRuntime
+    runtime = HeadlessRuntime()
+    feedback = []
+    backend = PsychoPyPresentationBackend(send_feedback=feedback.append, runtime=runtime)
+    t0 = time.time()
+    backend.execute([
+        {"type": "stimulus", "duration": 0.05, "stimulus_data": b"x"},
+        {"type": "rest", "duration": 0.05},
+    ])
+    elapsed = time.time() - t0
+    assert elapsed >= 0.1 - 0.02        # durations respected
+    assert elapsed < 0.1 + 0.2          # per-event overhead stays small

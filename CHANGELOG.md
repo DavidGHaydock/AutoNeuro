@@ -414,3 +414,8 @@ One entry per git branch merged into `main`. Format:
   (and never psychopy) — the optional-plugin contract enforced by test.
 - Dashboard README: run instructions, degradation ladder, on-site rehearsal
   checklist (the offline_demo → dashboard path).
+
+## testing/psychopy-p4 — 2026-11-19 — timing gate + swap discipline docs
+- Headless timing-gate test (durations respected, small per-event overhead —
+  the spec's §6.2 discipline) and the P4 README (swap test, timing report,
+  on-site checklist).
