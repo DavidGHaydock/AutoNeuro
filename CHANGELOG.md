@@ -261,3 +261,17 @@ One entry per git branch merged into `main`. Format:
   UI is queued on the spec's open questions Q1-Q4 for the human).
 - Verification: `pytest tests/ extensions/autoneuro-psychopy/tests/ -q` →
   120 passed, 3 skipped.
+
+## feat/metrics-gap — 2026-11-19 — the paper's remaining built-in metrics
+- Closes the "seven metrics" claim: `percent_signal_change` (per-block change
+  vs a baseline window), `pair_correlation` (two regions' block time series),
+  `dysco_entropy` (von Neumann entropy of the trace-normalised delay-embedding
+  autocorrelation within each block, the single-series DySCo-style form) and
+  `weighted_sum` (weighted combination of any metric instances), all
+  registered in `METRIC_REGISTRY` — plus `behavioral_d_prime` and
+  `behavioral_tap_rate` completing the "hit rate, d-prime or tap rate"
+  behavioural summary claim.
+- Tests: `tests/test_extra_metrics.py` — baseline-relative change, block
+  coupling recovery, entropy bounds, weighted combination, registry exposure,
+  behavioural variants.
+- Verification: `pytest tests/ -q` → 120 passed, 3 skipped.
