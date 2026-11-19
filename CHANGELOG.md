@@ -306,3 +306,15 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_synthseg.py` — label mapping with a mocked synthseg,
   informative ImportError, erosion behaviour.
 - Verification: `pytest tests/ -q` → 129 passed, 3 skipped.
+
+## feat/benchmark-engine — 2026-11-19 — offline benchmarking engine in the toolbox
+- Closes the "toolbox contains offline simulation capabilities" claim:
+  `autoNeuro/benchmark.py` runs every registered strategy on a task space
+  against a synthetic response surface (or a recorded replay environment)
+  with an experimenter-chosen burn-in, reporting per-strategy, per-seed
+  records: final cumulative regret vs the true surface, post-burn-in on-best
+  fraction, mean metric and the trajectory. Reproducible with fixed seeds.
+- Tests: `tests/test_benchmark_engine.py` — adaptive-vs-baseline regret and
+  on-best fraction, replay environment, seed reproducibility, record schema,
+  input validation.
+- Verification: `pytest tests/ -q` → 134 passed, 3 skipped.
