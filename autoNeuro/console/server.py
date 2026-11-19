@@ -44,6 +44,8 @@ class Console:
         # the run log always lives in the repo's own (ignored) results dir, never in a
         # custom --results-root like research/recorded_runs
         self.log_path = self.repo / "results" / "console_run.log"
+        # the run lock (one live run at a time) lives there too
+        self.lock_path = self.repo / "results" / ".console.lock"
 
     def tasks(self) -> list[dict]:
         lib = TaskLibrary(self.tasks_dir)
@@ -371,11 +373,47 @@ class Console:
     def running(self) -> bool:
         return self.proc is not None and self.proc.poll() is None
 
+    # ------------------------------------------------------- run lock (one live run at a time)
+    def _lock_held_by_live_process(self) -> bool:
+        """Is the lock file present and owned by a process that is still alive?"""
+        if not self.lock_path.exists():
+            return False
+        try:
+            pid = int(self.lock_path.read_text().strip())
+        except (ValueError, OSError):
+            return False  # corrupt lock -> treat as stale
+        if pid == os.getpid():
+            return True
+        try:
+            os.kill(pid, 0)  # signal 0: existence check only
+            return True
+        except ProcessLookupError:
+            return False  # stale: the owning process is gone
+        except PermissionError:
+            return True   # alive but owned elsewhere; be conservative
+
+    def _acquire_run_lock(self) -> None:
+        self.lock_path.parent.mkdir(exist_ok=True)
+        if self._lock_held_by_live_process():
+            holder = self.lock_path.read_text().strip()
+            raise RuntimeError(f"another run is in progress (pid {holder} holds {self.lock_path}); "
+                               "stop it first or remove the lock if it is stale")
+        self.lock_path.write_text(str(os.getpid()))
+
+    def _release_run_lock(self) -> None:
+        try:
+            if self.lock_path.exists() and self.lock_path.read_text().strip() == str(os.getpid()):
+                self.lock_path.unlink()
+        except OSError:
+            pass
+
     def start(self, config_name: str) -> dict:
         if self.running():
             raise RuntimeError("a run is already in progress")
+        self._acquire_run_lock()
         cfg_path = self.configs_dir / config_name
         if not cfg_path.exists():
+            self._release_run_lock()
             raise FileNotFoundError(config_name)
         self.results_root.mkdir(exist_ok=True)
         log = open(self.log_path, "w")
@@ -391,6 +429,7 @@ class Console:
                 self.proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+        self._release_run_lock()
         return self.run_state()
 
     def run_folder(self) -> str | None:
@@ -406,8 +445,10 @@ class Console:
         rc = None if self.proc is None else self.proc.poll()
         state = "RUNNING" if self.running() else "IDLE" if self.proc is None else "DONE" if rc == 0 else "STOPPED" if rc == -15 else "FAILED"
         folder = self.run_folder()
-        if state in ("DONE", "STOPPED", "FAILED") and folder and not getattr(self, "_log_kept", True):
-            self.save_log()
+        if state in ("DONE", "STOPPED", "FAILED"):
+            self._release_run_lock()
+            if folder and not getattr(self, "_log_kept", True):
+                self.save_log()
         return {"state": state, "config": self.proc_config, "started": self.proc_started, "folder": folder,
                 "returncode": rc}
 
