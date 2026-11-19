@@ -66,10 +66,11 @@ def test_serves_benchmark_records():
             status, state = _get(url, "/state")
             assert status == 200
             st = json.loads(state)
-            assert st["blocks"] == 15                # post-burn-in decisions
+            assert st["blocks"] == 20                # 5 burn-in + 15 adaptive
             status, recs = _get(url, "/records")
             loaded = json.loads(recs)
-            assert len(loaded) == 15
+            assert len(loaded) == 20
+            assert loaded[0]["selection_policy"] == "burn_in"
             assert "posterior_mean" in loaded[-1]
         finally:
             httpd.shutdown()

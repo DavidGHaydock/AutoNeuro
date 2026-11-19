@@ -59,12 +59,16 @@ class BenchmarkEngine:
                 if self.record_dir is not None:
                     run_dir = os.path.join(self.record_dir, f"{name}_seed{seed}")
                     os.makedirs(run_dir, exist_ok=True)
-                # experimenter-chosen burn-in: one presentation per point, cycled
+                # experimenter-chosen burn-in: one presentation per point, cycled,
+                # recorded so the dashboard shows the full session trajectory
                 for i in range(min(self.burn_in, len(pts))):
                     x = pts[i % len(pts)]
                     X.append(float(x.ravel()[0]))
                     y.append(self._value(x) + rng.normal(0, self.noise_sd))
                     chosen.append(int(np.argmin(np.abs(pts - x.ravel()[0]))))
+                    if run_dir is not None:
+                        self._write_record(run_dir, strat, pts, float(x.ravel()[0]),
+                                           None, len(y), select_ms=None, burn_in=True)
                 best_true = max(self._value(p) for p in pts)
                 regret = 0.0
                 for b in range(self.burn_in, n_blocks):
@@ -93,7 +97,8 @@ class BenchmarkEngine:
                 })
         return records
 
-    def _write_record(self, run_dir, strat, pts, x, acq, n_obs, select_ms=None):
+    def _write_record(self, run_dir, strat, pts, x, acq, n_obs, select_ms=None,
+                      burn_in=False):
         """Dashboard-readable decision record (the search module's schema)."""
         backend = getattr(strat, "backend", None)
         post = None
@@ -109,10 +114,12 @@ class BenchmarkEngine:
             "chosen_point": [float(x)],
             "chosen_task_id": task_id,
             "candidate_coords": np.asarray(pts, float).ravel().tolist(),
-            "selection_values": np.asarray(acq, float).tolist(),
+            "selection_values": (np.asarray(acq, float).tolist() if acq is not None else None),
             "posterior_mean": np.asarray(post.mean, float).tolist() if post is not None else None,
             "posterior_variance": np.asarray(post.variance, float).tolist() if post is not None else None,
-            "selection_policy": getattr(strat, "selection_policy_name", getattr(strat, "name", None)),
+            "selection_policy": ("burn_in" if burn_in else
+                                 getattr(strat, "selection_policy_name",
+                                         getattr(strat, "name", None))),
             "n_observations": int(n_obs),
             "selection_ms": float(select_ms) if select_ms is not None else None,
             "wall_clock": time.time(),
