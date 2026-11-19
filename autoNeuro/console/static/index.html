@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AutoNeuro</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<!-- no external resources: the console works fully offline (system fonts fall back) -->
 <link rel="stylesheet" href="/static/console.css">
 </head>
 <body>
@@ -155,7 +155,6 @@
         <span class="f" id="mon-replay-row"><span class="k">run</span><select id="rp-run" class="v" style="min-width:240px"></select></span>
         <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
         <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn" title="test this design: the whole episode is simulated instantly (every block), then play or scrub it with the transport below">Test design</button></span>
-        <span class="f right" id="mon-replay-row6"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the loaded design as the baseline for the next comparison">🔒 baseline</button></span>
         <span class="right dim small" id="mon-note"></span>
       </div>
       <section class="panel" id="mon-replay-settings" hidden>
@@ -181,6 +180,7 @@
           <input type="range" id="rp-slider" class="v grow" min="0" max="1" value="0" step="1" style="flex:1">
           <span class="dim small" id="rp-pos">no data</span>
           <span class="seg" id="rp-speed"><span data-v="1" class="on">×1</span><span data-v="4">×4</span></span>
+          <span class="f" id="rp-lock-wrap"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the tested design as the dashed baseline when you test the next one">🔒 baseline</button></span>
         </div>
       </section>
       <div class="tiles" id="readouts"></div>
