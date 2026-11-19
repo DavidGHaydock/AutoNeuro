@@ -11,7 +11,7 @@ import numpy as np
 import json
 
 from sklearn.gaussian_process import GaussianProcessRegressor
-from sklearn.gaussian_process.kernels import Matern, WhiteKernel
+from sklearn.gaussian_process.kernels import Matern, WhiteKernel, ConstantKernel, Product, Sum
 
 from core.config import config
 from utils.logging_utils import setup_logging_for_component
@@ -91,20 +91,22 @@ class Agent:
                 self.logger.info(f"[MAIN] 🔥 Burn-in random task: {task_id}")
         
         elif not burn_in_flag:
-        
 
-            # define the Matern Kernel with the len scale bounds and the 
-            # config defined matern nu
-            kernel =  (WhiteKernel(noise_level=config.white_noise_weight)) + \
-                (1.0 * Matern(length_scale=config.len_scale_init, length_scale_bounds=config.len_scale_bounds, nu=config.matern_nu))
+            # define the Matern Kernel with the len scale bounds and the config defined matern nu
+            kernel =  (1.0 * Matern(length_scale=config.len_scale_init, length_scale_bounds=config.len_scale_bounds, nu=config.matern_nu)) #(WhiteKernel(noise_level=config.white_noise_weight)) + \
             # using UCB, so grab user defined kappa from the config
             
             # log decay of kappa over time
             if config.kappa_adaptation_heuristic == "inv_log_decay":
                 kappa = config.initial_kappa_ucb / np.log(len(X) + 1)
-            else:
+
+            elif config.kappa_adaptation_heuristic == 'linear_decay':
+                kappa = config.initial_kappa_ucb*(1 - (len(X)/config.total_task_blocks))
+
+            elif config.kappa_adaptation_heuristic == 'static':
                 kappa = config.initial_kappa_ucb
-                self.logger.info('[MAIN]: Kappa heuristic not recognised, using initial_kappa_ucb as static kappa.')
+
+            self.logger.info(f'[MAIN]: Kappa = {kappa}')
                 
             # Normalise y for numerical stability
             std = np.std(y)
@@ -139,43 +141,61 @@ class Agent:
             block_id = len(X)  # or whatever block counter you use
             
             trained_kernel = gpr.kernel_
-            length_scale_used = trained_kernel.k2.length_scale
+            #length_scale_used = trained_kernel.k2.length_scale
 
-            trained_kernel = gpr.kernel_
+            matern = self.find_kernel(trained_kernel, Matern)
+            #white = self.find_kernel(trained_kernel, WhiteKernel)
+
+            length_scale = matern.length_scale
+            nu = matern.nu
+            #noise_level = white.noise_level
+
+            theta = trained_kernel.theta
+            bounds = trained_kernel.bounds
+            hp_names = [hp.name for hp in trained_kernel.hyperparameters]
 
             save_agent_decision(
                 block_id=block_id,
-            
+
                 # --- Kernel / GP parameters ---
-                theta=trained_kernel.theta,
-                theta_names=trained_kernel.hyperparameter_names,
-                theta_bounds=trained_kernel.bounds,
-            
-                length_scales=trained_kernel.k2.length_scale,
-                noise_level=trained_kernel.k1.noise_level,
-                nu=config.matern_nu,
-            
+                theta=theta,
+                theta_names=hp_names,
+                theta_bounds=bounds,
+
+                length_scales=length_scale,
+                #noise_level=noise_level,
+                nu=nu,
+
                 log_mll=gpr.log_marginal_likelihood_value_,
-            
+
                 # --- Acquisition info ---
                 acq_name="UCB",
                 kappa=kappa,
-            
+
                 # --- Decision ---
                 chosen_point=exp_space[next_point_idx],
                 chosen_task_id=task_id,
-            
+
                 # --- Predictions ---
                 y_normed=y_normed,
                 PredResponse=PredResponse,
                 StdResponse=StdResponse,
                 acq_vals=acq_vals,
-            
+
                 # --- Objects ---
                 gpr=gpr,
-            
+
                 folder=save_path
             )
 
-        
         return task_id
+
+    def find_kernel(self, kernel, target):
+        if isinstance(kernel, target):
+            return kernel
+        if isinstance(kernel, (Product, Sum)):
+            found = self.find_kernel(kernel.k1, target)
+            if found:
+                return found
+            return self.find_kernel(kernel.k2, target)
+        return None

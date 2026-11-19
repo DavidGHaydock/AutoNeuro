@@ -12,11 +12,11 @@ import json
 class Config:
     # Core experiment parameters
     modality: str = "fmri"
-    offline_mode: bool = True
+    offline_mode: bool = False
     base_dir: str = "."
     
     min_rest_s: float = 5.0  # minimum rest block duration between tasks
-    total_task_blocks: int = 50  # how many blocks of task to run total
+    total_task_blocks: int = 40  # how many blocks of task to run total
 
     # Input port to receive volumes
     port_number: int = 18000
@@ -39,8 +39,13 @@ class Config:
     n_dummy_seconds: Optional[int] = 8
     image_dimensions: tuple = (106, 106, 48)
     epi_spacing = [2, 2, 2]
-    direction = [[-1.,0.,0.],[0.,-1.,0.],[0.,0.,1.]]
-    #[[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]] #USE THIS WITH THE SCANNER
+
+    if offline_mode:
+        # WARNING - THIS IS ASSUMING
+        direction = [[-1.,0.,0.],[0.,-1.,0.],[0.,0.,1.]] # for offline data that is correctly oriented (comes from the niftis)
+    else:
+        direction = [[0.,1.,0.],[1.,0.,0.],[0.,0.,-1.]] # USE THIS IN REAL TIME
+
     slice_reindex = [31,11,39,19,47,27,7,35,15,43,23,3,30,10,38,18,46,26,6,34,14,42,22,2,29,9,37,17,45,25,5,33,13,41,21,1,28,8,36,16,44,24,4,32,12,40,20,0]
     handoff_timeout_after_confirm: float = 30.0 # initial volume handoff timing
     
@@ -55,15 +60,14 @@ class Config:
     use_motion_regression: bool = True
     motion_reg_dof: int = 6 # 6 or 12 - number of motion parameters to use for regression - 6 for rigid, 12 for full. 6 needed if doing rigid transform to first volume, 12 for if doing registration to different space
     apply_segmentation: bool = True
-    n_threads_seg: int = 50
-    
-    
+    n_threads_seg: int = 5
+
     agent_threshold: float = 0.1  # only used if using random selector
     len_scale_init = 1
-    len_scale_bounds = (0.1, 1)
+    len_scale_bounds = 'fixed'#(0.1, 1)
     initial_kappa_ucb = 50.0
-    kappa_adaptation_heuristic = 'inv_log_decay'
-    matern_nu = 2.0
+    kappa_adaptation_heuristic = 'inv_log_decay'#'static' #'linear_decay' 'inv_log_decay'
+    matern_nu = 1.5
     white_noise_weight: float = 0.1 
     
     # These are populated dynamically in __post_init__

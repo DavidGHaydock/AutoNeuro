@@ -35,6 +35,5 @@ if __name__ == '__main__':
     
     print("Starting Automatic Neuroscientist Experiment...")
     print(f"Working directory: {os.getcwd()}")
-    print(f"AutoNeuro directory: {autoNeuro_dir}")
+    print(f"AutoNeuro directory: {autoNeuro_dir             }")
     run_script()
-    

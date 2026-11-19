@@ -7,6 +7,8 @@ import gadgetron
 import logging
 from queue import Queue
 import traceback
+from datetime import datetime
+import json
 
 from processing.processing import FMRIProcessor
 from core.config import config
@@ -14,6 +16,7 @@ from core.config import config
 from utils.logging_utils import setup_logging_for_component
 from logging.handlers import QueueHandler
 from utils.error_handling import ErrorHandler
+
 
 class DataAcquisition:
 
@@ -24,7 +27,6 @@ class DataAcquisition:
         self.config = config
         self.error_handler = ErrorHandler(self.logger)
         self.first_vol = True
-
 
     def _handle_data_stream(self, cmd_conn, data_conn, log_queue):
         """
@@ -44,6 +46,7 @@ class DataAcquisition:
             preprocessor = FMRIProcessor(logger=self.logger)
             preproc_state = None
             is_initialised = False
+            self.segmentation_complete = False
             scan_start_time = None
             self.volume_idx = 0
             
@@ -142,6 +145,11 @@ class DataAcquisition:
                             
                             t1 = time.time()
                             self.logger.info(f"[DAQ] ⏱️ Initial preprocessing of volume {self.volume_idx} took {t1 - t0:.3f}s")
+
+                            if not self.segmentation_complete:
+                                self.flush_queue()
+                                self.segmentation_complete = True
+
                             # set flag to true so this never happens again
                             is_initialised = True
                             
@@ -174,7 +182,7 @@ class DataAcquisition:
                             # dummy volume or first preprocessed volume
                             wm_val = 0.0 if 'wm_val' not in locals() else wm_val
                             csf_val = 0.0 if 'csf_val' not in locals() else csf_val
-                        
+
                         data_conn.send({
                             "type": "volume",
                             "data": processed, # send the volume
@@ -185,7 +193,6 @@ class DataAcquisition:
                             "wm_val": wm_val,
                             "csf_val": csf_val
                         })
-                        
                         
                 except Exception as e:
                     self.error_handler.handle_error(e, "data stream + block control")
@@ -213,7 +220,48 @@ class DataAcquisition:
             raw_volume = img.get_fdata()
             time.sleep(self.config.tr_in_seconds)  # Simulate TR
             yield raw_volume
-            
+
+
+    def check_for_gadgetron_header(self, item):
+        meta = {
+            'timestamp': datetime.now().isoformat(),
+            'type': str(type(item)),
+            'attributes': dir(item),
+        }
+
+        # Try to extract header info
+        if hasattr(item, 'header'):
+            header_attrs = dir(item.header)
+            meta['header_attributes'] = header_attrs
+            # Collect values of common fields if they exist
+            header_values = {}
+            for field in ['slice', 'repetition', 'acquisition_time', 'image_index', 'image_series_index']:
+                if hasattr(item.header, field):
+                    val = getattr(item.header, field)
+                    header_values[field] = val
+            meta['header_field_values'] = header_values
+
+        # Also collect top-level common fields
+        top_values = {}
+        for field in ['slice', 'repetition', 'acquisition_time', 'image_index', 'image_series_index']:
+            if hasattr(item, field):
+                val = getattr(item, field)
+                top_values[field] = val
+        meta['top_level_field_values'] = top_values
+
+        # Include basic info about the data array (but not the full data)
+        if hasattr(item, 'data'):
+            meta['data_shape'] = item.data.shape
+            meta['data_dtype'] = str(item.data.dtype)
+            # If data is small, you could include a sample, but typically it's large
+
+        # Save to a JSON file
+        debug_dir = os.path.join(self.results_folder, 'debug_gadgetron')
+        os.makedirs(debug_dir, exist_ok=True)
+        filename = os.path.join(debug_dir, f'first_item_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json')
+        with open(filename, 'w') as f:
+            json.dump(meta, f, indent=2, default=str)  # default=str handles non-serializable objects
+
     def _online_volume_generator_threaded(self):
         """
         Yields raw volumes from live scanner via Gadgetron, using a background thread for listen.
@@ -221,26 +269,52 @@ class DataAcquisition:
         """
         
         dimensions = self.config.image_dimensions
-        queue = Queue()
+        self._volume_queue = Queue()
+        self._queue_flushed = False
         
         def process_gadgetron_data(gadgetron_link):
             image3d = np.zeros(dimensions)
             slice_idx = 0
 
+            inspected = False
+
             for item in gadgetron_link:
+
+                if not inspected:
+                    self.logger.info("=== First Gadgetron item details ===")
+                    self.logger.info(f"Type: {type(item)}")
+                    self.logger.info(f"Attributes: {dir(item)}")
+                    if hasattr(item, 'header'):
+                        self.logger.info(f"Header attributes: {dir(item.header)}")
+                        # Try to access common fields
+                        for field in ['slice', 'repetition', 'acquisition_time', 'image_index']:
+                            if hasattr(item.header, field):
+                                val = getattr(item.header, field)
+                                self.logger.info(f"header.{field} = {val}")
+                    # Also check top-level attributes
+                    for field in ['slice', 'repetition', 'acquisition_time', 'image_index']:
+                        if hasattr(item, field):
+                            val = getattr(item, field)
+                            self.logger.info(f"item.{field} = {val}")
+
+                    self.check_for_gadgetron_header(item)
+
+                    inspected = True
+                # --- end debug ---
 
                 image3d[:, :, slice_idx] = item.data.squeeze()
 
                 #np.save(f'/Users/autoneuro/Desktop/gadgetron_out_test/slice_in_{self.volume_idx+1}_{slice_idx}.npy', item.data)
-                
+
                 if slice_idx == dimensions[2] - 1:
-                    queue.put(np.copy(image3d))
-                    #queue.append(np.copy(image3d))
+
+                    self._volume_queue.put(np.copy(image3d))
                     image3d = np.zeros(dimensions)
                     slice_idx = 0
-                    
+
                 else:
                     slice_idx += 1
+
         
         # Start gadgetron listening in a background thread
         listener_thread = threading.Thread(
@@ -253,10 +327,21 @@ class DataAcquisition:
 
         # Yield as queue fills (non-blocking, will wait forever for first data)
         while True:
-            volume = queue.get()
-            volume = volume[:, :, self.config.slice_reindex]  # reindex slices to correct anatomical order
+            volume = self._volume_queue.get()
+            volume = volume[:, :, self.config.slice_reindex]
             self.logger.info("[DAQ] Yielding volume from queue")
             yield volume
+
+    def flush_queue(self):
+        if hasattr(self, "_volume_queue") and self._volume_queue is not None:
+            try:
+                flushed_count = 0
+                while not self._volume_queue.empty():
+                    self._volume_queue.get_nowait()
+                    flushed_count += 1
+                self.logger.info(f"[DAQ] Flushed {flushed_count} volumes from the queue")
+            except Exception as e:
+                self.error_handler.handle_error(e, 'flush_queue')
 
     def cleanup(self) -> None:
         try:
@@ -274,7 +359,8 @@ class DataAcquisition:
             self.logger.info("Scanner acquisition resources cleaned up")
         except Exception as e:
             self.error_handler.handle_error(e, "acquisition cleanup")
-            
+
+
 def run_acquisition_process(cmd_conn, data_conn, results_folder, log_queue):
     
     # --- Proper child-process logger setup ---

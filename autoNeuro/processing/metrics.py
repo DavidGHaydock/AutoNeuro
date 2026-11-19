@@ -112,7 +112,7 @@ class MetricsCalculator:
                 t_b = betas_b[i] / np.sqrt(cov_b[i, i])
                 z_a = norm.ppf(t_dist.cdf(t_a, df=df_a))
                 z_b = norm.ppf(t_dist.cdf(t_b, df=df_b))
-                metrics[i] = z_a - z_b
+                metrics[i] = - z_a + z_b
     
                 t_values.append([float(t_a), float(t_b)])
                 z_values.append([float(z_a), float(z_b)])

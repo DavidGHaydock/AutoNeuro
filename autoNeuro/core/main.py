@@ -326,7 +326,6 @@ class Main:
                             self.logger.warning(f'expected volumes: {expected_vols} is inconsistent with the design matrix length: design_matrix.shape[0] - assuming design_matrix length is correct.')
                             expected_vols = design_matrix.shape[0]
 
-                        
                     # --- Task state ---
                     elif current_block_state == 'task':
                         
@@ -447,13 +446,13 @@ class Main:
                                     resid = A - B @ beta
                                     return resid - resid.mean()   # explicit demean AFTER projection
                             
-                                wm_clean  = orth_to(wm, N)
+                                wm_clean = orth_to(wm, N)
                                 csf_clean = orth_to(csf, N)
-                            
-                                print("DESIGN MATRIX SHAPE")
-                                print(X.shape)
-                                X = np.concatenate((X, wm_clean, csf_clean), axis=1)
-                                print(X.shape)
+
+                                wm_zscore = (wm_clean - np.mean(wm_clean))/(np.std(wm_clean)+1e-8)
+                                csf_zscore = (csf_clean - np.mean(csf_clean))/(np.std(csf_clean)+1e-8)
+
+                                X = np.concatenate((X, wm_zscore, csf_zscore), axis=1)
                                 
                             else:
                                 continue
@@ -491,8 +490,6 @@ class Main:
         # Call cleanup only after experiment is done / quit
         self.cleanup()
 
-
-        
     # ==============================================================
     # SUPPORT METHODS
     # ==============================================================
@@ -600,9 +597,6 @@ class Main:
                     
         self.logger.info("[MAIN] Pipeline cleanup completed")
         sys.exit(0)
-
-
-
 
 
 # ---------------------------------------------------------------------
