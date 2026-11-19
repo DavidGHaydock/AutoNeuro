@@ -370,3 +370,21 @@ One entry per git branch merged into `main`. Format:
 - Tests: `extensions/autoneuro-dashboard/tests/test_web_p2.py` — page serves
   offline, state/records endpoints over a benchmark replay, 404 handling.
 - Verification: full suite → 153 passed, 3 skipped.
+
+## feat/preprocessing-module — 2026-11-19 — interchangeable preprocessing module slot
+- The paper lists preprocessing among the seven swappable module slots, but
+  paper-state had no preprocessing module at all (the realignment/masking/
+  nuisance steps were mixed into the scanner pipeline). This branch extracts
+  them behind one interface:
+  `autoNeuro/processing/preprocessing.py` — `Preprocessor.preprocess(volume,
+  meta) -> (volume, meta)` with a step registry (rigid realign, mask,
+  smoothing, nuisance regressors), a chained `PipelinePreprocessor`, the
+  `get_preprocessor` factory and `preprocessing` / `preprocessing_kwargs`
+  config keys. The realign step is a coarse-to-fine 6-DoF intensity
+  registration (scipy L-BFGS-B, cubic interpolation) reporting motion
+  parameters and the RMS displacement per volume.
+- Tests: `tests/test_preprocessing_module.py` — translation recovery +
+  order-of-magnitude RMS reduction, mask application/validation, smoothing,
+  nuisance means, pipeline chaining with meta flow, registry, config
+  round-trip.
+- Verification: `pytest tests/ -q` → 151 passed, 3 skipped.
