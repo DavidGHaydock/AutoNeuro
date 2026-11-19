@@ -1234,8 +1234,11 @@ function setMonMode(mode) {
   S.live = !replay; renderLive();
   $("#mon-live-row").style.display = replay ? "none" : "";
   $("#mon-live-row2").style.display = replay ? "none" : "";
-  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row3", "mon-replay-row4", "mon-replay-row5", "mon-replay-row6", "mon-replay-env", "mon-replay-curve"])
+  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row5", "mon-replay-row6", "mon-replay-env", "mon-replay-curve"])
     $("#" + id).style.display = replay ? "" : "none";
+  $("#rp-transport-hd").innerHTML = replay
+    ? `transport <span class="r dim small">move through the tested design's blocks · ▶ plays · slider scrubs · |◀ ▶| steps</span>`
+    : `time <span class="r dim small">scrub the run's blocks · drag to the end to follow live</span>`;
   $("#mon-replay-settings").hidden = !replay;
   $("#readouts").style.display = replay ? "none" : "";
   $("#ch-time-panel").style.display = replay ? "none" : "";
@@ -1290,7 +1293,7 @@ async function runReplay() {
     if (!S.replay.lock) S.replay.baseline = null;
     S.replay.seq = r; S.mon.index = r.n_blocks;
     stopReplayPlaying();
-    $("#mon-note").textContent = `${r.n_blocks} blocks computed · transport below: ▶ plays, slider scrubs, |◀ ▶| steps`;
+    $("#mon-note").textContent = `design tested · ${r.n_blocks} blocks · transport below: ▶ plays, slider scrubs, |◀ ▶| steps`;
     renderTransport(); renderMonitorCharts(null);
   } catch (e) { $("#mon-note").textContent = e.message; }
 }

@@ -154,23 +154,26 @@
         <span class="f" id="mon-replay-curve"><span class="k">curve</span><select id="rp-curve" class="v" style="min-width:90px"><option>peaked</option><option>ramp</option><option>flat</option></select></span>
         <span class="f" id="mon-replay-row"><span class="k">run</span><select id="rp-run" class="v" style="min-width:240px"></select></span>
         <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
-        <span class="f" id="mon-replay-row3"><span class="k">blocks</span><input id="rp-blocks" class="v w" placeholder="all"></span>
-        <span class="f" id="mon-replay-row4"><span class="k">seed</span><input id="rp-seed" class="v w" value="0"></span>
-        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn" title="compute the whole episode instantly (every block), then play or scrub it with the transport below">⚡ Compute episode</button></span>
-        <span class="f right" id="mon-replay-row6"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the current episode as the baseline for the next comparison">🔒 baseline</button></span>
+        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn" title="test this design: the whole episode is simulated instantly (every block), then play or scrub it with the transport below">Test design</button></span>
+        <span class="f right" id="mon-replay-row6"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the loaded design as the baseline for the next comparison">🔒 baseline</button></span>
         <span class="right dim small" id="mon-note"></span>
       </div>
       <section class="panel" id="mon-replay-settings" hidden>
-        <div class="hd">replay settings</div>
+        <div class="hd">design settings <span class="r dim small">everything the loaded design runs with</span></div>
         <div class="bd">
+          <div class="hd sub">search design</div>
           <div class="params" id="rp-agent-params"></div>
-          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = auto (paper's list / first five)</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
-          <div class="p" id="rp-user-surface-row" hidden><div class="k">user surface<small>synthetic values on your own space</small></div>
+          <div class="hd sub">episode</div>
+          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = automatic</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
+          <div class="p narrow"><div class="k">blocks</div><div class="ctl"><input id="rp-blocks" class="v w" placeholder="all"></div></div>
+          <div class="p narrow"><div class="k">seed</div><div class="ctl"><input id="rp-seed" class="v w" value="0"></div></div>
+          <div class="hd sub">surface</div>
+          <div class="p" id="rp-user-surface-row" hidden><div class="k">space &amp; values<small>the space the env runs on · values only for the user-space env</small></div>
             <div class="ctl"><select id="rp-space" class="v grow"></select><input id="rp-values" class="v grow" placeholder="peak:fast_tap=3  or  task:value, task:value"></div></div>
         </div>
       </section>
       <section class="panel" id="mon-transport">
-        <div class="hd">transport <span class="r dim small">move through the computed blocks · scrub · step · play</span></div>
+        <div class="hd" id="rp-transport-hd">transport <span class="r dim small">move through the loaded blocks</span></div>
         <div class="bd actions">
           <button class="btn" id="rp-step-back">|◀</button>
           <button class="btn big" id="rp-play">▶</button>
