@@ -1,6 +1,7 @@
 """Metric registry (P0)."""
 from .glm_diff import TwoRegionsGLMDiff
 from .kalman_diff import TwoRegionsGLMKalman
+from .prewhitened_diff import TwoRegionsGLMPrewhitened
 from .extra_metrics import PercentSignalChange, PairCorrelation, DyscoEntropy, WeightedSum
 from .glm_contrast import GLMContrast
 from .decoding import DecodingAccuracy
@@ -10,6 +11,7 @@ from .behavioral import BehavioralAccuracy, BehavioralDPrime, BehavioralTapRate
 METRIC_REGISTRY = {
     "two_regions_glm_diff": TwoRegionsGLMDiff,
     "two_regions_glm_kalman": TwoRegionsGLMKalman,
+    "two_regions_glm_prewhitened": TwoRegionsGLMPrewhitened,
     "glm_contrast": GLMContrast,
     "decoding_accuracy": DecodingAccuracy,
     "rsa_dissimilarity": RSADissimilarity,

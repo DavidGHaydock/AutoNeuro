@@ -275,3 +275,15 @@ One entry per git branch merged into `main`. Format:
   coupling recovery, entropy bounds, weighted combination, registry exposure,
   behavioural variants.
 - Verification: `pytest tests/ -q` → 120 passed, 3 skipped.
+
+## feat/ar1-prewhitening — 2026-11-19 — AR(1) prewhitening in the metric module
+- Closes the paper's prewhitening claim: `two_regions_glm_prewhitened` refits
+  the two-region GLM after Cochrane-Orcutt quasi-differencing (rho from the
+  lag-1 autocorrelation of the OLS residuals of the history in hand), so the
+  z-scores are computed under approximately white residuals. Under AR(1)
+  noise the z-scores attenuate relative to OLS — the mechanism behind the
+  paper's measured 0.62 attenuation. Sits alongside the sequential Kalman
+  path (`two_regions_glm_kalman`, A2.4).
+- Tests: `tests/test_prewhitened_metric.py` — white-noise equivalence with
+  OLS, AR(1) attenuation, direction mirror, registry.
+- Verification: `pytest tests/ -q` → 124 passed, 3 skipped.
