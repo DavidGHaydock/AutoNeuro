@@ -103,8 +103,10 @@ def _ar1_rho(resid):
     return float(np.sum(r0 * r1) / denom) if denom > 0 else 0.0
 
 
-def glm_fit(X, y, prewhiten="none"):
-    """Fit one region's time series to the design."""
+def glm_fit(X, y, prewhiten="ar1"):
+    """Fit one region's time series to the design. AR(1) prewhitening is the
+    toolbox default (Architecture, Brain Metric: OLS with default AR(1)
+    prewhitening of the residual time series)."""
     if prewhiten not in PREWHITEN_MODES:
         raise ValueError(f"prewhiten must be one of {PREWHITEN_MODES}, not {prewhiten!r}")
     betas, resid, df, sigma2, cov = _fit_ols(X, y)
@@ -151,7 +153,7 @@ class RegionContrast(Metric):
     requires_regions = (1, None)
     param_choices = {"scale": SCALES, "prewhiten": PREWHITEN_MODES}
 
-    def __init__(self, weights=None, scale="z", prewhiten="none"):
+    def __init__(self, weights=None, scale="z", prewhiten="ar1"):
         super().__init__(weights=weights, scale=scale, prewhiten=prewhiten)
         self.weights = _parse_weights(weights if weights is not None else {0: 1, 1: -1})
         if scale not in SCALES:
@@ -206,7 +208,7 @@ class TwoRegionGLMDiff(RegionContrast):
     requires_regions = (2, None)
     param_choices = {"scale": SCALES, "prewhiten": PREWHITEN_MODES}
 
-    def __init__(self, scale="z", prewhiten="none"):
+    def __init__(self, scale="z", prewhiten="ar1"):
         super().__init__(weights={0: 1, 1: -1}, scale=scale, prewhiten=prewhiten)
         self.params = {"scale": scale, "prewhiten": prewhiten}
 
