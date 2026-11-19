@@ -57,6 +57,7 @@ pip install -r requirements.txt
 
 To actually run the scripts, we strongly recommend the uninitiated refer to our [wiki](https://github.com/Mimbero/AutoNeuro/wiki) to get started.  
 A full guide for setup, integrating your own experiments, and an overview of project structure can be found there.  
+A copy of the wiki is also vendored in this repository at [`docs/wiki/Home.md`](docs/wiki/Home.md).  
   
 The project runs with:
 ```
