@@ -341,3 +341,17 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_exact_replay.py` — identical reproduction matches to
   machine precision, perturbed records reported, record schema.
 - Verification: `pytest tests/ -q` → 140 passed, 3 skipped.
+
+## feat/deep-surrogate — 2026-11-19 — functional deep surrogate in the registry
+- Closes the "deep-learning surrogates can be registered in the same way"
+  claim: `autoNeuro/search/strategies/deep.py` delivers `EnsembleMLPBackend`
+  (bootstrap-ensemble MLP trained on the session's own history — no
+  meta-training corpus — with epistemic uncertainty as the ensemble spread
+  plus a residual noise floor) and the `deep_mlp` strategy (UCB/EI/Thompson/
+  BALD/KG/MES over that surrogate), registered in `STRATEGY_REGISTRY`. The
+  meta-learned CNP path remains a documented stub (`cnp.py`) pending an
+  in-house corpus, per its scope note.
+- Tests: `tests/test_deep_surrogate.py` — posterior shape/state, peak finding
+  vs random on the canonical surface (via the benchmark engine),
+  reproducibility, registry.
+- Verification: `pytest tests/ -q` → 144 passed, 3 skipped.
