@@ -4,13 +4,32 @@ import json
 import os
 
 
+def normalize_record(r):
+    """Map both record schemas to the dashboard's field names: the search
+    module's records and the scanner-original legacy records
+    ({acquisition, predictions, optimum})."""
+    out = dict(r)
+    if "chosen_task_id" not in out and isinstance(out.get("optimum"), dict):
+        out["chosen_task_id"] = out["optimum"].get("discrete_task_id")
+        out["chosen_point"] = out["optimum"].get("continuous_point")
+    if "selection_values" not in out and isinstance(out.get("acquisition"), dict):
+        out["selection_values"] = out["acquisition"].get("values")
+        out["selection_policy"] = out["acquisition"].get("name")
+        out["kappa"] = out["acquisition"].get("kappa")
+    if "posterior_mean" not in out and isinstance(out.get("predictions"), dict):
+        out["posterior_mean"] = out["predictions"].get("mu")
+        if out["predictions"].get("sigma") is not None:
+            out["posterior_std"] = out["predictions"].get("sigma")
+    return out
+
+
 def load_records(directory):
     """Read all decision_block*.json in a run directory (tolerate partials)."""
     records = []
     for path in sorted(glob.glob(os.path.join(directory, "agent_decision_block*.json"))):
         try:
             with open(path) as f:
-                records.append(json.load(f))
+                records.append(normalize_record(json.load(f)))
         except json.JSONDecodeError:
             continue  # record still being written
     return records

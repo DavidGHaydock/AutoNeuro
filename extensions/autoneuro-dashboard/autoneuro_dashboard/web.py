@@ -172,12 +172,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         "events": self._qc_events()})
         elif self.path == "/state":
             records = load_records(self.directory)
+            policy = None
+            kappa = None
+            for r in reversed(records):
+                if r.get("selection_policy"):
+                    policy = r["selection_policy"]
+                    kappa = r.get("kappa")
+                    break
             block_events = [{"type": "block", "block_idx": k,
                              "task": r.get("chosen_task_id"),
-                             "selection_ms": None} for k, r in enumerate(records)]
+                             "selection_ms": _delta_ms(records, k)}
+                            for k, r in enumerate(records)]
             self._json({"text": render_state(block_events),
                         "blocks": len(records),
-                        "tasks": [r.get("chosen_task_id") for r in records]})
+                        "tasks": [r.get("chosen_task_id") for r in records],
+                        "policy": policy, "kappa": kappa})
         else:
             self.send_response(404)
             self.end_headers()
@@ -192,6 +201,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def _delta_ms(records, k):
+    """Wall-time between record k and k-1 (the selection time), when present."""
+    if k == 0 or "wall_clock" not in records[k] or "wall_clock" not in records[k - 1]:
+        return None
+    d = records[k].get("wall_clock") - records[k - 1].get("wall_clock")
+    return round(float(d) * 1000, 1) if d is not None else None
 
 
 def serve(directory, host="127.0.0.1", port=8055, telemetry=None, presentation=None):

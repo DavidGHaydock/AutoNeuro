@@ -129,3 +129,38 @@ def test_presentation_endpoint(tmp_path):
         assert data["n_events"] == 2 and data["n_responses"] == 1
     finally:
         httpd.shutdown()
+
+
+def test_normalize_legacy_record():
+    from autoneuro_dashboard.tailer import normalize_record
+    legacy = {"acquisition": {"name": "UCB", "kappa": 18.0, "values": [1.0, 2.0]},
+              "predictions": {"mu": [0.1, 0.2], "sigma": [0.5, 0.5]},
+              "optimum": {"continuous_point": [-0.5], "discrete_task_id": "slow_tap"}}
+    out = normalize_record(legacy)
+    assert out["chosen_task_id"] == "slow_tap"
+    assert out["selection_values"] == [1.0, 2.0]
+    assert out["selection_policy"] == "UCB"
+    assert out["posterior_mean"] == [0.1, 0.2]
+    # the search-module schema passes through untouched
+    modern = {"chosen_task_id": "rest", "selection_values": [3.0]}
+    assert normalize_record(modern)["chosen_task_id"] == "rest"
+
+
+def test_state_includes_policy_and_selection_ms(tmp_path):
+    import json as _json, time as _time
+    t0 = _time.time()
+    for k in range(3):
+        (tmp_path / f"agent_decision_block{k:04d}.json").write_text(_json.dumps({
+            "chosen_task_id": "rest", "selection_values": [1.0, 2.0],
+            "selection_policy": "ucb", "kappa": 5.0,
+            "wall_clock": t0 + k * 0.05}))
+    httpd, url = serve(str(tmp_path), host="127.0.0.1", port=0)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        _, body = _get(f"http://127.0.0.1:{port}", "/state")
+        st = json.loads(body)
+        assert st["policy"] == "ucb" and st["kappa"] == 5.0
+        assert st["text"] != "(no telemetry yet)"
+    finally:
+        httpd.shutdown()

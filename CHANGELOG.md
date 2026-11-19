@@ -419,3 +419,13 @@ One entry per git branch merged into `main`. Format:
 - Headless timing-gate test (durations respected, small per-event overhead —
   the spec's §6.2 discipline) and the P4 README (swap test, timing report,
   on-site checklist).
+
+## testing/psychopy-p4 (console round 2) — 2026-11-19 — richer panels + real-run replay
+- `tailer.normalize_record`: maps the scanner-original legacy record schema
+  ({acquisition, predictions, optimum}) onto the dashboard's fields, so the
+  recovered 8-run records replay in the GUI as-is.
+- `/state` now carries the selection policy, kappa and per-block selection
+  wall time; the demo writes a presentation JSONL (one stimulus event per
+  presented block) and the benchmark records measure selection_ms.
+- Tests: legacy-record normalisation, enriched state endpoint.
+- Full suite: 167 passed, 3 skipped.

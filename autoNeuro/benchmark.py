@@ -68,7 +68,9 @@ class BenchmarkEngine:
                 best_true = max(self._value(p) for p in pts)
                 regret = 0.0
                 for b in range(self.burn_in, n_blocks):
+                    t0 = time.time()
                     point, acq = strat.select_next(X, y, self.task_space, rng=rng)
+                    select_ms = (time.time() - t0) * 1000.0
                     x = float(np.asarray(point).ravel()[0])
                     val = self._value(x) + rng.normal(0, self.noise_sd)
                     regret += best_true - val
@@ -76,7 +78,8 @@ class BenchmarkEngine:
                     y.append(val)
                     chosen.append(int(np.argmin(np.abs(pts - x))))
                     if run_dir is not None:
-                        self._write_record(run_dir, strat, pts, x, acq, len(y))
+                        self._write_record(run_dir, strat, pts, x, acq, len(y),
+                                           select_ms=select_ms)
                 best_idx = int(np.argmax([self._value(p) for p in pts]))
                 on_best = np.mean([c == best_idx for c in chosen[self.burn_in:]]) \
                     if n_blocks > self.burn_in else float("nan")
@@ -90,7 +93,7 @@ class BenchmarkEngine:
                 })
         return records
 
-    def _write_record(self, run_dir, strat, pts, x, acq, n_obs):
+    def _write_record(self, run_dir, strat, pts, x, acq, n_obs, select_ms=None):
         """Dashboard-readable decision record (the search module's schema)."""
         backend = getattr(strat, "backend", None)
         post = None
@@ -111,6 +114,7 @@ class BenchmarkEngine:
             "posterior_variance": np.asarray(post.variance, float).tolist() if post is not None else None,
             "selection_policy": getattr(strat, "selection_policy_name", getattr(strat, "name", None)),
             "n_observations": int(n_obs),
+            "selection_ms": float(select_ms) if select_ms is not None else None,
             "wall_clock": time.time(),
         }
         self._record_counter += 1

@@ -134,6 +134,19 @@ def main(argv=None):
     mval, _, _ = metric.compute(np.column_stack([ra, rb]), dm)
     print("metric per task:", {t: round(float(v), 2) for t, v in zip(ts.task_ids, mval)})
 
+    # 2b) presentation log: one stimulus event per presented block (the demo's
+    # plan, written in the plugin's JSONL format for the Presentation strip)
+    pres_path = os.path.join(args.out, "presentation.jsonl")
+    with open(pres_path, "w") as f:
+        import json as _json
+        import time as _time
+        t0 = _time.time()
+        for k, b in enumerate(block_ids):
+            if isinstance(b, str):
+                f.write(_json.dumps({"type": "stimulus", "wall_start": round(t0 + k, 3),
+                                     "duration": 14.0}) + "\n")
+    print(f"presentation log: {pres_path}")
+
     # 3) search strategies on the task space + dashboard records
     surface = {tid: float(v) for tid, v in zip(ts.task_ids, mval)}
     engine = BenchmarkEngine(ts, surface=lambda x: surface[ts.task_ids[
@@ -146,7 +159,7 @@ def main(argv=None):
               f"on-best {r['on_best_fraction']:.2f} -> {r['record_dir']}")
     print("\nOpen the offline GUI:")
     print(f"  python -m autoneuro_dashboard --replay {records[0]['record_dir']} "
-          f"--telemetry {telemetry_path}")
+          f"--telemetry {telemetry_path} --presentation {pres_path}")
     print("  then browse to http://127.0.0.1:8055")
 
 
