@@ -41,7 +41,9 @@ class Console:
         self.proc: subprocess.Popen | None = None
         self.proc_config: str | None = None
         self.proc_started: float | None = None
-        self.log_path = self.results_root / "console_run.log"
+        # the run log always lives in the repo's own (ignored) results dir, never in a
+        # custom --results-root like research/recorded_runs
+        self.log_path = self.repo / "results" / "console_run.log"
 
     def tasks(self) -> list[dict]:
         lib = TaskLibrary(self.tasks_dir)
@@ -226,8 +228,10 @@ class Console:
     def results_folders(self) -> list[str]:
         if not self.results_root.exists():
             return []
-        return [p.name for p in sorted((p for p in self.results_root.glob("results_*") if p.is_dir()),
-                                       key=lambda p: p.stat().st_mtime, reverse=True)]
+        dirs = [p for p in self.results_root.glob("results_*") if p.is_dir()]
+        dirs += [p for p in self.results_root.glob("*/results_*") if p.is_dir()]  # recorded-run layout: <date>/results_*
+        return [str(p.relative_to(self.results_root)) for p in
+                sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True)]
 
     def results(self, folder: str) -> dict:
         root = self.results_root / folder
@@ -615,8 +619,14 @@ def serve(port: int = 8765, open_browser: bool = True, console: Console | None =
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-    httpd = serve(port)
+    port = 8765
+    results_root = None
+    for a in sys.argv[1:]:
+        if a.startswith("--results-root="):
+            results_root = Path(a.split("=", 1)[1])
+        elif not a.startswith("--"):
+            port = int(a)
+    httpd = serve(port, console=Console(results_root=results_root))
     try:
         while True:
             time.sleep(1)
