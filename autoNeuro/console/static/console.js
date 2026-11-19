@@ -727,6 +727,7 @@ const hms = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60),
 const clock = t => new Date(t * 1000).toTimeString().slice(0, 5);
 
 async function pollResults() {
+  if (S.mon.mode !== "live") return;   // replay mode owns the block index; the live poller must not touch it
   const folder = $("#results-select").value; if (!folder) { $("#readouts").innerHTML = ""; return; }
   let r; try { r = await api(`/api/results?folder=${encodeURIComponent(folder)}`); } catch (e) { $("#mon-note").textContent = e.message; return; }
   if (S.results && S.results.folder === r.folder && r.n_volumes < S.results.n_volumes) r = S.results;   // a pickle mid-write reads short; keep the last reading
@@ -1212,6 +1213,8 @@ function setMonMode(mode) {
   S.mon.mode = mode; S.mon.index = null;
   for (const s of $$("#mon-mode span")) s.classList.toggle("on", s.dataset.v === mode);
   const replay = mode === "replay";
+  // the live refresh poller only exists in live mode (replay owns the block index)
+  S.live = !replay; renderLive();
   $("#mon-live-row").style.display = replay ? "none" : "";
   $("#mon-live-row2").style.display = replay ? "none" : "";
   for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row3", "mon-replay-row4", "mon-replay-row5", "mon-replay-row6", "mon-replay-env", "mon-replay-curve"])
