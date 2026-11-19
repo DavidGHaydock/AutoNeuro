@@ -80,6 +80,11 @@ def register_agent(cls: type[Agent]) -> type[Agent]:
 
 
 def make_agent(name: str, **params) -> Agent:
+    if name not in AGENTS:
+        try:
+            from agent import adapters  # noqa: F401  (registers the optional-dep catalogue agents)
+        except ImportError:
+            pass
     try:
         cls = AGENTS[name]
     except KeyError:
