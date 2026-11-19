@@ -329,3 +329,15 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_presentation_seam.py` — plan parity, event validation,
   process contract.
 - Verification: `pytest tests/ -q` → 137 passed, 3 skipped.
+
+## feat/exact-replay — 2026-11-19 — exact-replay verifier in the toolbox
+- Closes the Supp-Table-2 machinery gap: `autoNeuro/search/exact_replay.py`
+  re-runs the toolbox's own selection block-by-block over a recorded history
+  (GP refit on the observations in hand, kappa schedule, posterior, UCB) and
+  compares every quantity against the recorded decisions, reporting the max
+  absolute difference per quantity (kappa, mu, sigma, ucb) and the count of
+  matched choices — the "to within numerical precision" claim, reproducible
+  from the toolbox alone.
+- Tests: `tests/test_exact_replay.py` — identical reproduction matches to
+  machine precision, perturbed records reported, record schema.
+- Verification: `pytest tests/ -q` → 140 passed, 3 skipped.
