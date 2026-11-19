@@ -287,3 +287,12 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_prewhitened_metric.py` — white-noise equivalence with
   OLS, AR(1) attenuation, direction mirror, registry.
 - Verification: `pytest tests/ -q` → 124 passed, 3 skipped.
+
+## feat/length-scale-warning — 2026-11-19 — learned-length-scale bounds warning
+- Closes the Online-Methods footnote: `warn_on_bound_length_scale` fires a
+  UserWarning after each GP fit when any learned Matern length scale reaches
+  its configured bounds (within 1% of the range), indicative of potential
+  over- or under-fitting. Wired into `SklearnGPBackend.fit`.
+- Tests: `tests/test_length_scale_warning.py` — bound-touching fit warns,
+  well-resolved surface does not.
+- Verification: `pytest tests/ -q` → 126 passed, 3 skipped.

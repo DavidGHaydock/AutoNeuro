@@ -14,6 +14,35 @@ def intended_kernel(nu=2.0, len_bounds=(0.1, 1.0), noise_init=0.1, fix_amplitude
     return WhiteKernel(noise_level=noise_init) + ConstantKernel(1.0) * mat
 
 
+def _matern_length_scales(kernel, out=None):
+    """Collect every learned Matern length scale in a kernel tree."""
+    if out is None:
+        out = []
+    for attr in ("k1", "k2"):
+        child = getattr(kernel, attr, None)
+        if child is not None:
+            _matern_length_scales(child, out)
+    if isinstance(kernel, Matern):
+        out.append(np.atleast_1d(kernel.length_scale))
+    return out
+
+
+def warn_on_bound_length_scale(gpr, len_bounds, epsilon_frac=0.01):
+    """The paper's warning: the learned length scale sitting on its bounds is
+    indicative of potential over- or under-fitting. Warn once per fit."""
+    import warnings
+    lo, hi = (float(len_bounds[0]), float(len_bounds[1]))
+    for ls in _matern_length_scales(gpr.kernel_):
+        ls = np.atleast_1d(ls)
+        eps = epsilon_frac * (hi - lo)
+        if np.any(ls <= lo + eps) or np.any(ls >= hi - eps):
+            warnings.warn(
+                "The learned GP length scale reached its configured bounds "
+                f"[{lo}, {hi}], indicative of potential over-fitting or "
+                "under-fitting; consider widening the bounds.", UserWarning)
+            return
+
+
 def kappa_schedule(n_obs, schedule="log", kappa0=50.0, linear_step=1.25):
     if schedule == "log":
         return kappa0 / np.log(n_obs + 1)
@@ -52,6 +81,7 @@ class SklearnGPBackend:
         self.gpr = GaussianProcessRegressor(kernel=self._kernel(), random_state=self.random_state,
                                             normalize_y=False, alpha=alpha)
         self.gpr.fit(X, y_norm)
+        warn_on_bound_length_scale(self.gpr, self.len_bounds)
         self._y_mean = float(np.mean(y))
         self._y_std = float(std) if std > 0 else 1.0
 
