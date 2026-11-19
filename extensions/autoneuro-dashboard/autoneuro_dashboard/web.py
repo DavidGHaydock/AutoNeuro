@@ -47,6 +47,7 @@ PAGE = """<!doctype html>
   <div class="panel"><h3>Task trajectory</h3><svg id="traj" width="100%" height="220"></svg></div>
   <div class="panel"><h3>Selection values (latest block)</h3><svg id="sel" width="100%" height="220"></svg></div>
   <div class="panel" style="grid-column:1/-1"><h3>Posterior mean over the task axis</h3><svg id="post" width="100%" height="200"></svg></div>
+  <div class="panel" style="grid-column:1/-1"><h3>Per-volume QC (FD / DVARS, 0.5 mm / 0.5% thresholds)</h3><svg id="qc" width="100%" height="220"></svg></div>
 </div>
 <script>
 let R=[],i=0,timer=null,playing=false;
@@ -88,7 +89,22 @@ function draw(){
     mu.forEach((v,k)=>{const y=H-30-((v-mn)/(mx2-mn+1e-9))*(H-50);const c=document.createElementNS("http://www.w3.org/2000/svg","circle");c.setAttribute("cx",20+k*bw);c.setAttribute("cy",y);c.setAttribute("r",3);c.setAttribute("fill","#009e73");P.appendChild(c);if(py!==null)line(P,[20+(k-1)*bw,py],[20+k*bw,y]);py=y;});
   }
 }
-async function load(){const q=await fetch("/records");R=await q.json();i=R.length-1;draw();const s=await fetch("/state");const st=await s.json();$("strip").textContent=st.text||"(no telemetry)";}
+async function loadQC(){
+  const Q=$("qc");Q.innerHTML="";
+  const q=await fetch("/qc");const data=await q.json();
+  const ev=data.events||[];if(!ev.length){const tx=document.createElementNS("http://www.w3.org/2000/svg","text");tx.setAttribute("x",10);tx.setAttribute("y",30);tx.textContent="(no QC telemetry — pass --telemetry <jsonl>)";Q.appendChild(tx);return;}
+  const W=Q.clientWidth,H=220,n=ev.length;
+  const fd=ev.map(e=>e.fd||0),dv=ev.map(e=>e.dvars||0);
+  const fdm=Math.max(...fd,0.5),dvm=Math.max(...dv,0.5);
+  const fdy=v=>H-20-(v/fdm)*(H-40),dvy=v=>H-20-(v/dvm)*(H-40);
+  // FD trace + threshold
+  for(let k=1;k<n;k++)lineQ(Q,(k-1)/(n-1)*W,fdy(fd[k-1]),k/(n-1)*W,fdy(fd[k]),"#e69f00");
+  for(let k=1;k<n;k++)lineQ(Q,(k-1)/(n-1)*W,dvy(dv[k-1]),k/(n-1)*W,dvy(dv[k]),"#009e73");
+  lineQ(Q,0,fdy(0.5),W,fdy(0.5),"#888"); lineQ(Q,0,dvy(0.5),W,dvy(0.5),"#888");
+  const t1=document.createElementNS("http://www.w3.org/2000/svg","text");t1.setAttribute("x",6);t1.setAttribute("y",14);t1.textContent="FD (orange) / DVARS (green); dashed = 0.5 thresholds";Q.appendChild(t1);
+}
+function lineQ(s,x1,y1,x2,y2,c){const l=document.createElementNS("http://www.w3.org/2000/svg","line");l.setAttribute("x1",x1);l.setAttribute("y1",y1);l.setAttribute("x2",x2);l.setAttribute("y2",y2);l.setAttribute("stroke",c);l.setAttribute("stroke-width","1.5");l.setAttribute("stroke-dasharray",c==="#888"?"4,3":"");s.appendChild(l);}
+async function load(){const q=await fetch("/records");R=await q.json();i=R.length-1;draw();const s=await fetch("/state");const st=await s.json();$("strip").textContent=st.text||"(no telemetry)";loadQC();}
 $("play").onclick=()=>{playing=!playing;$("play").textContent=playing?"pause":"play";if(playing){timer=setInterval(()=>{if(i>=R.length-1){i=0;}else{i++;}draw();},1000/Math.max(1,$("speed").value));}else{clearInterval(timer);}};
 $("step").onclick=()=>{if(i<R.length-1)i++;draw();};
 $("block").oninput=e=>{i=+e.target.value;draw();};
@@ -98,6 +114,18 @@ load();
 
 class DashboardHandler(BaseHTTPRequestHandler):
     directory = None
+    telemetry = None      # path to a TelemetryEmitter JSONL (volume_qc events)
+
+    def _qc_events(self):
+        if not self.telemetry:
+            return []
+        from .tailer import tail_jsonl
+        out = []
+        for e in tail_jsonl(self.telemetry):
+            if e.get("type") == "volume_qc":
+                out.append({"volume_idx": e.get("volume_idx"), "fd": e.get("fd"),
+                            "dvars": e.get("dvars"), "preproc_ms": e.get("preproc_ms")})
+        return out
 
     def do_GET(self):
         if self.path == "/":
@@ -109,6 +137,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif self.path == "/records":
             self._json(load_records(self.directory))
+        elif self.path == "/qc":
+            self._json({"thresholds": {"fd_mm": 0.5, "dvars_pct": 0.5},
+                        "events": self._qc_events()})
         elif self.path == "/state":
             records = load_records(self.directory)
             block_events = [{"type": "block", "block_idx": k,
@@ -133,10 +164,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
 
-def serve(directory, host="127.0.0.1", port=8055):
+def serve(directory, host="127.0.0.1", port=8055, telemetry=None):
     """Start the dashboard server; returns (httpd, url). Call httpd.shutdown()
-    to stop. The dashboard renders the decision records in `directory`."""
-    handler = type("Handler", (DashboardHandler,), {"directory": directory})
+    to stop. The dashboard renders the decision records in `directory` and, when
+    given, the per-volume QC telemetry JSONL at `telemetry`."""
+    handler = type("Handler", (DashboardHandler,),
+                   {"directory": directory, "telemetry": telemetry})
     httpd = ThreadingHTTPServer((host, port), handler)
     return httpd, f"http://{host}:{port}"
 
@@ -148,8 +181,10 @@ def main(argv=None):
                         help="run directory with agent_decision_block*.json records")
     parser.add_argument("--port", type=int, default=8055)
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--telemetry", default=None,
+                        help="telemetry JSONL with volume_qc events (the QC panel)")
     args = parser.parse_args(argv)
-    httpd, url = serve(args.dir, host=args.host, port=args.port)
+    httpd, url = serve(args.dir, host=args.host, port=args.port, telemetry=args.telemetry)
     print(f"AutoNeuro dashboard: {url}  (replaying {args.dir}; Ctrl-C to stop)")
     try:
         httpd.serve_forever()

@@ -95,6 +95,26 @@ def main(argv=None):
           f"mean |motion| = {np.abs([m['tx'] for m in motions if 'tx' in m]).mean():.2f} vox, "
           f"final RMS = {motions[-1]['rms']:.3f}")
     cleaned = np.stack(cleaned, -1)
+    # per-volume QC telemetry (FD from the realign params, DVARS from volume diffs)
+    telemetry_path = os.path.join(args.out, "telemetry.jsonl")
+    os.makedirs(args.out, exist_ok=True)
+    with open(telemetry_path, "w") as f:
+        import json as _json
+        prev = None
+        for t in range(n_vols):
+            m = motions[t] or {}
+            if t > 0 and "tx" in m and "tx" in (motions[t - 1] or {}):
+                p = motions[t - 1]
+                fd = abs(m["tx"] - p["tx"]) + abs(m["ty"] - p["ty"]) + abs(m["tz"] - p["tz"])
+            else:
+                fd = 0.0
+            dvars = 0.0
+            if prev is not None:
+                dvars = float(np.sqrt(np.mean((cleaned[..., t] - prev) ** 2)))
+            prev = cleaned[..., t].copy()
+            f.write(_json.dumps({"type": "volume_qc", "volume_idx": t, "fd": round(fd, 4),
+                                 "dvars": round(dvars, 4), "preproc_ms": None}) + "\n")
+    print(f"QC telemetry: {telemetry_path}")
 
     # 2) metric: two-region GLM diff from the cleaned ROI time series
     ra = region_series([cleaned[..., t] for t in range(n_vols)], masks["roi_a"])
@@ -123,7 +143,8 @@ def main(argv=None):
         print(f"{r['strategy']}: regret {r['final_cumulative_regret']:.2f}, "
               f"on-best {r['on_best_fraction']:.2f} -> {r['record_dir']}")
     print("\nOpen the offline GUI:")
-    print(f"  python -m autoneuro_dashboard --replay {records[0]['record_dir']}")
+    print(f"  python -m autoneuro_dashboard --replay {records[0]['record_dir']} "
+          f"--telemetry {telemetry_path}")
     print("  then browse to http://127.0.0.1:8055")
 
 

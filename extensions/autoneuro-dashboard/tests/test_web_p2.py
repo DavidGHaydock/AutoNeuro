@@ -84,3 +84,29 @@ def test_unknown_path_404():
             assert status == 404
         finally:
             httpd.shutdown()
+
+
+def test_qc_endpoint(tmp_path):
+    import json as _json
+    tele = tmp_path / "telemetry.jsonl"
+    tele.write_text("\n".join(_json.dumps({"type": "volume_qc", "volume_idx": i,
+                                           "fd": 0.1 + i * 0.05, "dvars": 0.2 + i * 0.01})
+                              for i in range(5)))
+    httpd, url = _run_server(tmp_path)
+    try:
+        # telemetry attached at serve() time
+        httpd.shutdown()
+    finally:
+        pass
+    httpd2, url2 = serve(str(tmp_path), host="127.0.0.1", port=0, telemetry=str(tele))
+    port = httpd2.server_address[1]
+    threading.Thread(target=httpd2.serve_forever, daemon=True).start()
+    try:
+        status, body = _get(f"http://127.0.0.1:{port}", "/qc")
+        data = json.loads(body)
+        assert status == 200
+        assert data["thresholds"] == {"fd_mm": 0.5, "dvars_pct": 0.5}
+        assert len(data["events"]) == 5
+        assert abs(data["events"][-1]["fd"] - 0.3) < 1e-9
+    finally:
+        httpd2.shutdown()

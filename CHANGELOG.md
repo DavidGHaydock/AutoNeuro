@@ -388,3 +388,13 @@ One entry per git branch merged into `main`. Format:
   nuisance means, pipeline chaining with meta flow, registry, config
   round-trip.
 - Verification: `pytest tests/ -q` → 151 passed, 3 skipped.
+
+## testing/dashboard-p3 — 2026-11-19 — per-volume QC panel (dashboard P3)
+- `/qc` endpoint serves the volume_qc telemetry (FD/DVARS/preproc) with the
+  spec's 0.5 mm / 0.5% thresholds; the single page gains a QC panel (FD and
+  DVARS traces with threshold lines, vanilla SVG). `serve(...,
+  telemetry=<jsonl>)` and `--telemetry` on the CLI.
+- `scripts/offline_demo.py` now emits the volume_qc telemetry JSONL (FD from
+  the realign parameters, DVARS from consecutive-volume RMS) and prints the
+  dashboard command with `--telemetry`.
+- Tests: `/qc` endpoint over a synthetic telemetry file.
