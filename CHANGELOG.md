@@ -296,3 +296,13 @@ One entry per git branch merged into `main`. Format:
 - Tests: `tests/test_length_scale_warning.py` — bound-touching fit warns,
   well-resolved surface does not.
 - Verification: `pytest tests/ -q` → 126 passed, 3 skipped.
+
+## feat/synthseg — 2026-11-19 — SynthSeg segmentation integration (optional dep)
+- Closes the Online-Methods claim: `autoNeuro/processing/synthseg.py` provides
+  `SynthSegSegmenter` (lazy synthseg import with an informative ImportError,
+  FreeSurfer-style label mapping to GM/WM/CSF masks) and `erode_mask` (the
+  paper's scipy binary-erosion step). Same optional-dependency pattern as the
+  nitorch volume source.
+- Tests: `tests/test_synthseg.py` — label mapping with a mocked synthseg,
+  informative ImportError, erosion behaviour.
+- Verification: `pytest tests/ -q` → 129 passed, 3 skipped.
