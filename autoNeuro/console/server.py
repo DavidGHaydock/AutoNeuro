@@ -34,6 +34,11 @@ _BLOCK_RE = re.compile(r"block(\d+)\.json$")
 class Console:
     def __init__(self, repo: Path = REPO, results_root: Path | None = None):
         self.repo = Path(repo)
+        # All repo paths are absolute (self.repo-derived); pinning the cwd to the
+        # repo keeps cwd-relative globals (core.config's defaults, task-relative
+        # paths) consistent no matter where the console process was started.
+        os.chdir(self.repo)
+        self.repo = Path.cwd()  # the repo, absolute, whatever form it was given in
         self.tasks_dir = self.repo / "tasks"
         self.spaces_dir = self.repo / "spaces"
         self.configs_dir = self.repo / "configs"
