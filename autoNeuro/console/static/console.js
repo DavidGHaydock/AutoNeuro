@@ -39,6 +39,7 @@ async function api(path, body) {
 const S = {
   state: null, space: null, spaceDirty: false, selected: null, axisMin: -1, axisMax: 1,
   draft: null, page: "tasks", live: true, results: null, taskFilter: "", taskSort: "x", logOpen: false,
+  draftDirty: false,   // the run draft differs from the last saved/loaded config
 };
 
 function defaultDraft(st) {
@@ -58,7 +59,8 @@ function loadDraft(st) {
   try { const j = JSON.parse(localStorage.getItem("an-draft") || "null"); if (j && j.agent) { j.metric.params = j.metric.params || {}; j.agent.params = j.agent.params || {}; return j; } } catch (e) {}
   return defaultDraft(st);
 }
-function saveDraft() { try { localStorage.setItem("an-draft", JSON.stringify(S.draft)); } catch (e) {} }
+function saveDraft() { try { localStorage.setItem("an-draft", JSON.stringify(S.draft)); } catch (e) {} S.draftDirty = true; }
+function renderDirty() { const el = $("#run-dirty"); if (el) el.textContent = S.draftDirty ? "· unsaved" : ""; }
 
 // boot
 async function boot() {
@@ -595,7 +597,7 @@ function renderRunPage() {
   $("#cfg-screen").value = d.presentation.screen_number;
   $("#r-stim").value = d.run.stimulus_duration ?? ""; $("#r-isi").value = d.run.isi ?? ""; $("#r-instr").value = d.run.instructions_duration ?? "";
   $("#r-tr").value = d.modality.tr_in_seconds; $("#r-dummy").value = d.modality.n_dummy_seconds; $("#r-blocks").value = d.run.total_task_blocks;
-  renderSum(); renderBurnin(); renderMotionRule(); renderWarmStart(); renderRunButtons();
+  renderSum(); renderBurnin(); renderMotionRule(); renderWarmStart(); renderRunButtons(); renderDirty();
 }
 function blockSeconds() {
   // the first task of the space being run (tasks in one space usually share a block length)
@@ -681,7 +683,7 @@ async function saveConfig() {
   for (const k of Object.keys(cfg.metric.params || {})) if (cfg.metric.params[k] === null) delete cfg.metric.params[k];
   try {
     await api("/api/config", { name: _name, config: cfg });
-    S.state.configs = (await api("/api/state")).configs; renderRunPage(); logLine(`saved configs/${_name}`);
+    S.state.configs = (await api("/api/state")).configs; S.draftDirty = false; renderRunPage(); logLine(`saved configs/${_name}`);
     return _name;
   } catch (e) { $("#run-err").textContent = e.message; return null; }
 }
@@ -1044,7 +1046,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!e.target.value) return;
     const picked = e.target.value;
     try { const cfg = await api(`/api/config?name=${encodeURIComponent(e.target.value)}`); S.draft = { ...defaultDraft(S.state), ...cfg, _name: e.target.value.split("/").pop() };
-      const sn = spaceNameOfPath(cfg.space); if (S.state.spaces.includes(sn)) { await loadSpace(sn); S.draft.space = S.space.path; } S.draft.agent.params = S.draft.agent.params || {}; S.draft.metric.params = S.draft.metric.params || {}; saveDraft(); renderAll(); logLine(`loaded ${picked.includes("/") ? "tasks/" + picked.replace("/", "/configs/") : "configs/" + picked}`); }
+      const sn = spaceNameOfPath(cfg.space); if (S.state.spaces.includes(sn)) { await loadSpace(sn); S.draft.space = S.space.path; } S.draft.agent.params = S.draft.agent.params || {}; S.draft.metric.params = S.draft.metric.params || {}; S.draftDirty = false; saveDraft(); renderAll(); logLine(`loaded ${picked.includes("/") ? "tasks/" + picked.replace("/", "/configs/") : "configs/" + picked}`); }
     catch (err) { $("#run-err").textContent = err.message; }
   });
   $("#b-save-config").addEventListener("click", saveConfig);
