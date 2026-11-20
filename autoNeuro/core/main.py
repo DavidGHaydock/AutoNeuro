@@ -39,6 +39,9 @@ class Main:
         self.config = config
         self.base_dir = config.base_dir
         self.base_results_folder = create_base_results_folder()
+        # machine-readable marker so the console can attribute the run's folder
+        # without guessing by modification time
+        print(f"RESULTS_FOLDER: {self.base_results_folder}")
         if getattr(config, "run_config_path", None) and os.path.exists(config.run_config_path):
             shutil.copy(config.run_config_path, os.path.join(self.base_results_folder, "run_config.yaml"))
         

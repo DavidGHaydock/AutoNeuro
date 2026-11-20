@@ -448,13 +448,40 @@ class Console:
         self._release_run_lock()
         return self.run_state()
 
+    _RESULTS_RE = re.compile(r"RESULTS_FOLDER:\s*(\S+)")
+
     def run_folder(self) -> str | None:
-        """The results folder of the current or last run: the newest one made after the process started."""
+        """The results folder of the current or last run.
+
+        Read from the marker line the run prints (RESULTS_FOLDER: ...); fall
+        back to the newest-folder heuristic for runs started outside this console."""
+        name = self._results_folder_from_log()
+        if name:
+            return name
         if self.proc_started is None:
             return None
         for name in self.results_folders():
             if (self.results_root / name).stat().st_mtime >= self.proc_started - 5:
                 return name
+        return None
+
+    def _results_folder_from_log(self) -> str | None:
+        if not self.log_path.exists():
+            return None
+        try:
+            size = self.log_path.stat().st_size
+            with open(self.log_path, "rb") as f:
+                if size > self.TAIL_BYTES:
+                    f.seek(size - self.TAIL_BYTES)
+                data = f.read().decode(errors="ignore")
+        except OSError:
+            return None
+        hits = self._RESULTS_RE.findall(data)
+        if not hits:
+            return None
+        folder = Path(hits[-1]).name
+        if (self.results_root / folder).is_dir():
+            return folder
         return None
 
     def run_state(self) -> dict:
