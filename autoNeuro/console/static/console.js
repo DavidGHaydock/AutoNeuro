@@ -38,7 +38,7 @@ async function api(path, body) {
 // state
 const S = {
   state: null, space: null, spaceDirty: false, selected: null, axisMin: -1, axisMax: 1,
-  draft: null, page: "tasks", live: true, results: null, taskFilter: "", taskSort: "x", logOpen: false,
+  draft: null, page: "design", live: true, results: null, taskFilter: "", taskSort: "x", logOpen: false,
   draftDirty: false,   // the run draft differs from the last saved/loaded config
 };
 
@@ -76,7 +76,7 @@ async function boot() {
   if (!S.draft.run.burn_in.length && S.space) S.draft.run.burn_in = S.space.tasks.map(t => t.task);
   renderAll();
   for (const b of $$(".modes button")) b.addEventListener("click", () => showPage(b.dataset.page));
-  try { const p = localStorage.getItem("an-page"); if (p) showPage(p); } catch (e) {}
+  try { const p = localStorage.getItem("an-page"); if (p) showPage(p === "replay" ? "mon" : (p === "tasks" || p === "agent") ? "design" : p); } catch (e) {}
   setInterval(tickClock, 1000); tickClock();
   setInterval(pollRun, 2000);
   setInterval(() => { if (S.page === "mon" && S.live) pollResults(); }, 2000);
@@ -731,6 +731,7 @@ const hms = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60),
 const clock = t => new Date(t * 1000).toTimeString().slice(0, 5);
 
 async function pollResults() {
+  if (S.mon.mode !== "live") return;   // replay mode owns the block index; the live poller must not touch it
   const folder = $("#results-select").value; if (!folder) { $("#readouts").innerHTML = ""; return; }
   let r; try { r = await api(`/api/results?folder=${encodeURIComponent(folder)}`); } catch (e) { $("#mon-note").textContent = e.message; return; }
   if (S.results && S.results.folder === r.folder && r.n_volumes < S.results.n_volumes) r = S.results;   // a pickle mid-write reads short; keep the last reading
@@ -782,43 +783,72 @@ async function pollResults() {
   } else if (r.space && S.state.tasks.some(t => t.responses && r.space.tasks.some(z => z.task === t.id))) {
     ro.append(tile("responses", V("—"), "no presses scored yet"));
   }
-  drawTaskChart(r, sp); drawMetricChart(r, sp); drawSpaceChart(r, sp); drawTiming(r); renderDecision(r); drawResponses(r, sp);
+  // follow the newest block unless the human scrubbed back to inspect an earlier one
+  const nseq = r.sequence.length;
+  if (S.mon.index === null || S.mon.index >= nseq) S.mon.index = nseq;
+  renderTransport();
+  renderMonitorCharts(r);
 }
 
 // task per block
-function drawTaskChart(r, sp) {
-  const box = $("#ch-tasks"); box.innerHTML = "";
-  const ft = $("#ch-tasks-ft"); ft.innerHTML = "";
-  if (!r.sequence.length) { box.append(el("div", { class: "empty", text: "no blocks yet" })); $("#ch-tasks-note").textContent = ""; return; }
+function drawTaskChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-tasks");
+  const ft = $(o.ft || "#ch-tasks-ft");
+  const note = $(o.note || "#ch-tasks-note");
+  box.innerHTML = "";
+  ft.innerHTML = "";
+  if (!r.sequence.length) { box.append(el("div", { class: "empty", text: "no blocks yet" })); note.textContent = ""; return; }
   const per = 25, gap = 3, h = 24, w = 17, rows = Math.ceil(r.sequence.length / per);
-  const W = 560, H = 12 + rows * (h + 18) + 2, bi = runBurnIn(r);
+  const base = o.baseline || null;
+  const baseRows = base ? Math.ceil(Math.min(base.length, r.sequence.length) / per) : 0;
+  const W = 560, H = 12 + (rows + baseRows) * (h + 18) + 2, bi = runBurnIn(r);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
   const flaggedSet = new Set(r.motion_blocks ? r.motion_blocks.blocks.filter(x => x.flagged).map(x => x.block) : []);
+  const healths = o.flags || r.healths || null;
   r.sequence.forEach((t, i) => {
     const row = Math.floor(i / per), c = i % per, x = 22 + c * (w + gap), y = 12 + row * (h + 18);
     const g = svgEl("g"); g.append(svgEl("title", {}, `${i + 1} · ${t}`));
     g.append(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: i < bi ? "var(--line-2)" : colOf(t, sp) }));
     if (useGlyphs(sp)) { const k = sp.tasks.findIndex(z => z.task === t); if (k >= 0) glyphMark(g, GLYPHS[k % GLYPHS.length], x + w / 2, y + h / 2, 3, i < bi ? "var(--ink-3)" : "var(--bg)"); }
     if (flaggedSet.has(i + 1)) g.append(svgEl("line", { x1: x + 3, x2: x + w - 3, y1: y + h - 4, y2: y + 4, stroke: "var(--ink)", "stroke-width": 1.5 }));
+    if (healths && healths[i] === "degenerate") { g.append(svgEl("circle", { cx: x + w / 2, cy: y + h / 2, r: 4, fill: "none", stroke: "#c0392b", "stroke-width": 1.6 })); g.append(svgEl("title", {}, `${i + 1} · ${t} · degenerate fit`)); }
+    else if (healths && healths[i] === "watch") { g.append(svgEl("circle", { cx: x + w / 2, cy: y + h / 2, r: 4, fill: "none", stroke: "#b7791f", "stroke-width": 1.6 })); g.append(svgEl("title", {}, `${i + 1} · ${t} · fit watch`)); }
     if ((i + 1) % 5 === 0 || i === 0) g.append(text(x + w / 2, y + h + 12, String(i + 1), { "text-anchor": "middle" }));
     svg.append(g);
   });
+  if (base) {
+    const baseY0 = 12 + rows * (h + 18) + 4;
+    svg.append(text(2, baseY0 - 6, "baseline", { "text-anchor": "start", class: "lab" }));
+    base.slice(0, r.sequence.length).forEach((t, i) => {
+      const row = Math.floor(i / per), c = i % per, x = 22 + c * (w + gap), y = baseY0 + row * (h + 18);
+      const g = svgEl("g"); g.append(svgEl("title", {}, `baseline ${i + 1} · ${t}`));
+      g.append(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: "none", stroke: "var(--line-2)", "stroke-dasharray": "3 2" }));
+      svg.append(g);
+    });
+  }
   box.append(svg);
-  $("#ch-tasks-note").textContent = "colour = position on " + (sp ? sp.dimensions[0] : "axis 1");
+  note.textContent = "colour = position on " + (sp ? sp.dimensions[0] : "axis 1") + (base ? " · dashed band = baseline episode" : "");
   if (sp && sp.tasks.length <= MAX_GLYPHS) for (const t of [...sp.tasks].sort((a, b) => a.at[0] - b.at[0])) ft.append(el("span", {}, glyphIcon(t.task, sp), t.task));
   if (!sp || sp.tasks.length > MAX_GLYPHS) { const lo = sp ? Math.min(...sp.tasks.map(t => t.at[0])) : -1, hi = sp ? Math.max(...sp.tasks.map(t => t.at[0])) : 1; ft.append(el("span", {}, `${fmt(lo, 1)}`, el("span", { class: "cbar" }), `${fmt(hi, 1)} · hover a block for its id`)); }
-  ft.append(el("span", { class: "dim", text: "grey = burn-in · struck = motion" }));
+  ft.append(el("span", { class: "dim", text: "grey = burn-in · struck = motion · ring = fit watch/degenerate" }));
 }
 
 // metric per block
-function drawMetricChart(r, sp) {
-  const box = $("#ch-metric"); box.innerHTML = "";
+function drawMetricChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-metric");
+  const note = $(o.note || "#ch-metric-note");
+  box.innerHTML = "";
   if (!r.metrics.length) { box.append(el("div", { class: "empty", text: "no metric yet" })); return; }
   const W = 560, H = 170, L = 36, R = 340, top = 14, bot = 130, bi = runBurnIn(r), n = r.metrics.length;
   const lim = Math.max(1, Math.ceil(Math.max(...r.metrics.map(Math.abs))));
   const y = v => bot - (v + lim) / (2 * lim) * (bot - top), x = i => L + (R - L) * (n === 1 ? 0.5 : i / (n - 1));
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}` });
   for (const v of [-lim, 0, lim]) { svg.append(svgEl("line", { x1: L, x2: R, y1: y(v), y2: y(v), stroke: v === 0 ? "var(--line-2)" : "var(--line)", "stroke-dasharray": v === 0 ? "" : "2 3" })); svg.append(text(L - 5, y(v) + 3, (v > 0 ? "+" : "") + v, { "text-anchor": "end" })); }
+  if (o.baseline && o.baseline.length) {
+    const pts = o.baseline.slice(0, n).map((v, i) => `${x(i)},${y(v)}`);
+    svg.append(svgEl("polyline", { points: pts.join(" "), fill: "none", stroke: "var(--line-2)", "stroke-width": 1.2, "stroke-dasharray": "3 3" }));
+    svg.append(text(R - 2, top - 2, "dashed = baseline episode", { "text-anchor": "end", class: "lab" }));
+  }
   r.metrics.forEach((v, i) => { const t = r.sequence[i]; const g = svgEl("g"); g.append(svgEl("title", {}, `${i + 1} · ${t} · ${signed(v)}`)); if (i < bi) g.append(svgEl("circle", { cx: x(i), cy: y(v), r: 3, fill: "var(--ink-3)" })); else markFor(g, t, x(i), y(v), 3.6, sp); svg.append(g); });
   svg.append(text(x(0), bot + 13, "1", { "text-anchor": "middle" })); if (n > 1) svg.append(text(x(n - 1), bot + 13, String(n), { "text-anchor": "middle" }));
   // strip
@@ -836,7 +866,7 @@ function drawMetricChart(r, sp) {
   });
   if (rest.length) { const yy = top + 16 + show.length * 19; svg.append(text(sx - 12, yy + 3, "other", { "text-anchor": "end" })); svg.append(text(sx + sw + 6, yy + 3, "×" + rest.reduce((a, [, v]) => a + v.n, 0))); }
   box.append(svg);
-  $("#ch-metric-note").textContent = metricLabel(r);
+  note.textContent = metricLabel(r);
 }
 function metricLabel(r) {
   const rc = r.run_config, m = rc ? ((rc.metric || {}).name || rc.metric) : S.draft.metric.name;
@@ -849,10 +879,12 @@ function metricLabel(r) {
 }
 
 // the space with the agent's estimate
-function drawSpaceChart(r, sp) {
-  const box = $("#ch-post"); box.innerHTML = "";
+function drawSpaceChart(r, sp, o = {}) {
+  const box = $(o.box || "#ch-post");
+  const note = $(o.note || "#ch-post-note");
+  box.innerHTML = "";
   const L0 = r.latest;
-  if (!sp || !sp.tasks.length) { box.append(el("div", { class: "empty", text: "no space for this run" })); $("#ch-post-note").textContent = ""; return; }
+  if (!sp || !sp.tasks.length) { box.append(el("div", { class: "empty", text: "no space for this run" })); note.textContent = ""; return; }
   const ids = sp.tasks.map(t => t.task), coords = sp.tasks.map(t => t.at[0]);
   const visits = {}; r.sequence.forEach(t => { visits[t] = (visits[t] || 0) + 1; });
   const kind = L0 ? L0.kind : "none";
@@ -910,14 +942,14 @@ function drawSpaceChart(r, sp) {
   const legend = legend0 + levelNote;
   box.append(svg);
   box.append(el("div", { class: "ft", text: legend }));
-  $("#ch-post-note").textContent = L0 ? `after block ${L0.block}` + (kind === "none" ? " · no model" : "") : "no agent decision yet";
+  note.textContent = L0 ? `after block ${L0.block}` + (kind === "none" ? " · no model" : "") : "no agent decision yet";
 }
 function niceTicks(lo, hi, n) {
   const span = hi - lo || 1, raw = span / n, pow = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(s => s >= raw) || pow;
   const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6); return out;
 }
-function renderDecision(r) {
-  const box = $("#decision"); box.innerHTML = "";
+function renderDecision(r, o = {}) {
+  const box = $(o.box || "#decision"); box.innerHTML = "";
   const L0 = r.latest, sp = r.space || S.space; if (!L0 || !sp) return;
   const ids = sp.tasks.map(t => t.task);
   box.append(`block ${L0.block} → `, el("b", { text: L0.next || "—" }));
@@ -934,6 +966,13 @@ function renderDecision(r) {
     const i = ids.indexOf(L0.next);
     box.append(` · ${acqName || "acquisition"} ${i >= 0 && L0.acq[i] !== null ? L0.acq[i].toFixed(3) : "—"}` + (i >= 0 && L0.mu ? ` · μ ${signed(L0.mu[i])}` + (L0.sigma ? ` σ ${(+L0.sigma[i]).toFixed(2)}` : "") : ""));
     if (L0.length_scale) box.append(` · length scale ${(+L0.length_scale).toFixed(2)}`); if (L0.noise_level) box.append(` · noise ${(+L0.noise_level).toFixed(2)}`);
+  }
+  if (L0.health && L0.health.level !== "ok") {
+    const col = L0.health.level === "degenerate" ? "#c0392b" : "#b7791f";
+    const h = el("span", { class: "strong", style: { color: col, "margin-left": "8px" },
+                           text: `⚠ fit ${L0.health.level}` });
+    h.title = (L0.health.flags || []).join(" · ");
+    box.append(h);
   }
 }
 function drawTiming(r) {
@@ -1060,3 +1099,229 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#results-select").addEventListener("change", pollResults);
   for (const s of $$("#live-seg span")) s.addEventListener("click", () => { S.live = s.dataset.v === "live"; renderLive(); if (S.live) pollResults(); });
 });
+
+
+// ================================================================
+// Monitor mode: live (results folders) or replay (recorded episodes),
+// one scrubber and one set of charts for both.
+// ================================================================
+S.mon = { mode: "live", index: null };   // index null = follow the newest block
+S.replay = { runs: [], run: null, agent: { name: "gp", params: { acquisition: "ei" } },
+             blocks: null, seed: 0, seq: null, baseline: null, playing: false, speed: 1, timer: null, lock: true,
+             envKind: "recorded", envCurve: "peaked", envSpace: null, envValues: "" };
+
+function monNBlocks() {
+  return S.mon.mode === "replay" ? (S.replay.seq ? S.replay.seq.n_blocks : 0)
+                                  : (S.results ? S.results.sequence.length : 0);
+}
+function monIndex() {
+  const n = monNBlocks();
+  return S.mon.index === null ? n : Math.max(0, Math.min(n, S.mon.index));
+}
+
+function livePayload(r, B) {
+  B = Math.max(1, Math.min(r.sequence.length, B));
+  const sequence = r.sequence.slice(0, B), metrics = r.metrics.slice(0, B);
+  const agg = {};
+  for (let i = 0; i < B; i++) { const t = sequence[i]; agg[t] = agg[t] || { n: 0, sum: 0 }; agg[t].n++; agg[t].sum += metrics[i] || 0; }
+  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
+  const dec = (r.decisions || {})[B];
+  const healths = sequence.map((t, i) => { const d = (r.decisions || {})[i + 1]; return d && d.health ? d.health.level : null; });
+  return { sequence, metrics, by_task, space: r.space || S.space, latest: dec || null, healths,
+           run_config: r.run_config, motion: r.motion, motion_blocks: r.motion_blocks,
+           responses: r.responses, timing: r.timing, n_volumes: r.n_volumes,
+           running: r.running, started: r.started, block_seconds: r.block_seconds };
+}
+
+function replayPayload(B) {
+  const seq = S.replay.seq; if (!seq || !seq.n_blocks) return null;
+  B = Math.max(1, Math.min(seq.n_blocks, B || 0));
+  const bl = seq.blocks.slice(0, B);
+  const sequence = bl.map(b => b.task), metrics = bl.map(b => b.value);
+  const agg = {}; bl.forEach(b => { agg[b.task] = agg[b.task] || { n: 0, sum: 0 }; agg[b.task].n++; agg[b.task].sum += b.value; });
+  const by_task = {}; for (const [t, v] of Object.entries(agg)) by_task[t] = { n: v.n, mean: v.sum / v.n };
+  const last = seq.blocks[B - 1];
+  const healths = bl.map(b => (b.state && b.state.health ? b.state.health.level : null));
+  return { sequence, metrics, by_task, space: seq.space, latest: last ? last.state : null, healths,
+           run_config: { agent: seq.agent, metric: { name: "recorded (replay)" }, burn_in: seq.burn_in || [],
+                         total_task_blocks: seq.n_blocks, tr: 1, n_dummy_seconds: 0 },
+           motion: [], motion_blocks: null, responses: null, timing: [], n_volumes: B,
+           running: false, started: null, block_seconds: null };
+}
+
+function monPayload() {
+  const n = monNBlocks(); if (!n) return null;
+  const B = monIndex();
+  return S.mon.mode === "replay" ? replayPayload(B) : livePayload(S.results, B);
+}
+
+function baselineOf(p) {
+  if (S.mon.mode !== "replay" || !S.replay.baseline) return null;
+  const B = p.sequence.length;
+  const bl = S.replay.baseline.blocks.slice(0, B);
+  return { sequence: bl.map(b => b.task), metrics: bl.map(b => b.value) };
+}
+
+function renderMonitorCharts(r) {
+  const p = monPayload(); if (!p || !p.space) return;
+  const base = baselineOf(p);
+  drawTaskChart(p, p.space, { baseline: base ? base.sequence : null });
+  drawMetricChart(p, p.space, { baseline: base ? base.metrics : null });
+  drawSpaceChart(p, p.space, {});
+  renderDecision(p, {});
+  if (S.mon.mode === "live" && r) { drawTiming(r); drawResponses(r, r.space || S.space); }
+}
+
+function renderTransport() {
+  const n = monNBlocks(), replay = S.mon.mode === "replay";
+  const sl = $("#rp-slider"); sl.max = Math.max(1, n); sl.value = monIndex(); sl.disabled = !n;
+  const following = S.mon.index === null || S.mon.index >= n;
+  $("#rp-pos").textContent = !n ? (replay ? "no episode computed" : "no data")
+    : replay ? `episode · block ${monIndex()}/${n}`
+    : `block ${monIndex()}/${n}` + (following ? " · following" : " · scrubbed");
+  $("#rp-play").textContent = S.replay.playing ? "⏸" : "▶";
+  $("#rp-play").style.display = replay ? "" : "none";
+  $("#rp-step-back").style.display = replay ? "" : "none";
+  $("#rp-step-fwd").style.display = replay ? "" : "none";
+  $("#rp-speed").style.display = replay ? "" : "none";
+  for (const s of $$("#rp-speed span")) s.classList.toggle("on", +s.dataset.v === S.replay.speed);
+}
+
+function renderReplaySelects() {
+  const sel = $("#rp-run"); sel.innerHTML = "";
+  for (const r of S.replay.runs) sel.append(el("option", { value: r.folder, text: `${r.folder} · ${r.n_blocks} blocks`, selected: S.replay.run === r.folder }));
+  if (!S.replay.run && S.replay.runs.length) S.replay.run = S.replay.runs[0].folder;
+  const asel = $("#rp-agent"); asel.innerHTML = "";
+  for (const n of Object.keys(S.state.agents)) asel.append(el("option", { value: n, text: n, selected: S.replay.agent.name === n }));
+  $("#rp-blocks").value = S.replay.blocks ?? "";
+  $("#rp-seed").value = S.replay.seed;
+  $("#rp-lock").classList.toggle("on", S.replay.lock);
+  // environment selector
+  $("#rp-env").value = S.replay.envKind;
+  $("#rp-curve").value = S.replay.envCurve;
+  $("#mon-replay-row").style.display = S.replay.envKind === "recorded" ? "" : "none";
+  $("#mon-replay-curve").style.display = S.replay.envKind === "curve" ? "" : "none";
+  const synthetic = S.replay.envKind !== "recorded";
+  $("#rp-user-surface-row").hidden = !synthetic;
+  if (synthetic) {
+    const ssel = $("#rp-space"); ssel.innerHTML = "";
+    ssel.append(el("option", { value: "paper", text: "paper space (5 tasks, 1-D)",
+                               selected: S.replay.envSpace === null || S.replay.envSpace === "paper" }));
+    for (const n of S.state.spaces) ssel.append(el("option", { value: n, text: n, selected: S.replay.envSpace === n }));
+    $("#rp-values").style.display = S.replay.envKind === "user" ? "" : "none";
+    $("#rp-values").value = S.replay.envValues;
+  }
+}
+
+function renderReplayAgentParams() {
+  const box = $("#rp-agent-params"); box.innerHTML = "";
+  const spec = S.state.agents[S.replay.agent.name] ? S.state.agents[S.replay.agent.name].params : [];
+  if (!spec.length) { box.append(pRow("parameters", null, el("div", { class: "ctl dim", text: "none" }))); return; }
+  const set = (k, v) => { S.replay.agent.params[k] = v; renderReplayAgentParams(); };
+  for (const p of spec) {
+    const cur = S.replay.agent.params[p.name] ?? p.default;
+    if (p.choices) {
+      box.append(pRow(label(p.name), p.name, el("div", { class: "ctl" }, seg(p.choices.map(v => ({ v })), cur, v => set(p.name, v))), HINTS[p.name + ":" + (cur ?? "")] || HINTS[p.name] || ""));
+    } else if (p.name === "sequence") {
+      box.append(pRow(label(p.name), p.name, el("div", { class: "ctl dim", text: "the burn-in list, then the space order" })));
+    } else {
+      box.append(numericRow(p.name, cur, v => set(p.name, v), p.default));
+    }
+  }
+}
+
+function setMonMode(mode) {
+  S.mon.mode = mode; S.mon.index = null;
+  for (const s of $$("#mon-mode span")) s.classList.toggle("on", s.dataset.v === mode);
+  const replay = mode === "replay";
+  // the live refresh poller only exists in live mode (replay owns the block index)
+  S.live = !replay; renderLive();
+  $("#mon-live-row").style.display = replay ? "none" : "";
+  $("#mon-live-row2").style.display = replay ? "none" : "";
+  for (const id of ["mon-replay-row", "mon-replay-row2", "mon-replay-row5", "mon-replay-env", "mon-replay-curve"])
+    $("#" + id).style.display = replay ? "" : "none";
+  $("#rp-lock-wrap").style.display = replay ? "" : "none";
+  $("#rp-transport-hd").innerHTML = replay
+    ? `transport <span class="r dim small">move through the tested design's blocks · ▶ plays · slider scrubs · |◀ ▶| steps</span>`
+    : `time <span class="r dim small">scrub the run's blocks · drag to the end to follow live</span>`;
+  $("#mon-replay-settings").hidden = !replay;
+  $("#readouts").style.display = replay ? "none" : "";
+  $("#ch-time-panel").style.display = replay ? "none" : "";
+  $("#resp-panel").style.display = replay ? "none" : "";
+  if (replay) {
+    if (!S.replay.runs.length) api("/api/replay/runs").then(rs => { S.replay.runs = rs; renderReplaySelects(); }).catch(() => {});
+    renderReplaySelects(); renderReplayAgentParams();
+    if (S.replay.seq) renderMonitorCharts(null);
+  } else {
+    if (S.results) { S.mon.index = S.results.sequence.length; renderMonitorCharts(S.results); } else pollResults();
+  }
+  renderTransport();
+}
+
+function stopReplayPlaying() { if (S.replay.timer) clearInterval(S.replay.timer); S.replay.timer = null; S.replay.playing = false; renderTransport(); }
+function stepMon(d) { const n = monNBlocks(); if (!n) return; S.mon.index = Math.max(0, Math.min(n, monIndex() + d)); renderTransport(); renderMonitorCharts(S.results); }
+function playReplay() {
+  if (S.mon.mode !== "replay" || !S.replay.seq) return;
+  if (S.replay.playing) { stopReplayPlaying(); return; }
+  if (monIndex() >= S.replay.seq.n_blocks) S.mon.index = 0;
+  S.replay.playing = true; renderTransport();
+  const stepMs = Math.round(900 / S.replay.speed);
+  S.replay.timer = setInterval(() => { if (monIndex() >= S.replay.seq.n_blocks) { stopReplayPlaying(); return; } stepMon(1); }, stepMs);
+}
+async function runReplay() {
+  const burn = $("#rp-burnin").value.split(",").map(s => s.trim()).filter(Boolean);
+  S.replay.blocks = $("#rp-blocks").value.trim() === "" ? null : +$("#rp-blocks").value;
+  S.replay.seed = +$("#rp-seed").value || 0;
+  let env;
+  if (S.replay.envKind === "recorded") env = { kind: "recorded", run: S.replay.run };
+  else if (S.replay.envKind === "curve") {
+    env = { kind: "synthetic", curve: S.replay.envCurve };
+    if (S.replay.envSpace && S.replay.envSpace !== "paper") env.space = S.replay.envSpace;
+  }
+  else {
+    env = { kind: "synthetic", surface: "user",
+            space: (S.replay.envSpace && S.replay.envSpace !== "paper")
+                   ? S.replay.envSpace : "research/recorded_runs/paper_space.json" };
+    const parts = $("#rp-values").value.split(",").map(s => s.trim()).filter(Boolean);
+    const values = {}; let peak = null;
+    for (const p of parts) {
+      if (p.startsWith("peak:")) { const [t, h] = p.slice(5).split("=").map(s => s.trim()); peak = { task: t, height: +h }; }
+      else { const [t, v] = p.split(":").map(s => s.trim()); values[t] = +v; }
+    }
+    if (peak) env.peak = peak; else if (Object.keys(values).length) env.values = values;
+  }
+  const body = { agent: S.replay.agent, burn_in: burn.length ? burn : null,
+                 blocks: S.replay.blocks, seed: S.replay.seed, env };
+  const btn = $("#rp-run-btn");
+  btn.disabled = true; btn.textContent = "Testing…"; $("#mon-note").textContent = "testing the design…";
+  try {
+    const r = await api("/api/replay", body);
+    if (S.replay.lock && S.replay.seq) S.replay.baseline = S.replay.seq;
+    if (!S.replay.lock) S.replay.baseline = null;
+    S.replay.seq = r; S.mon.index = r.n_blocks;
+    stopReplayPlaying();
+    $("#mon-note").textContent = `design tested · ${r.n_blocks} blocks · transport below: ▶ plays, slider scrubs, |◀ ▶| steps`;
+    renderTransport(); renderMonitorCharts(null);
+  } catch (e) {
+    console.error("test design failed:", e);
+    $("#mon-note").textContent = "⚠ " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Test design";
+  }
+}
+
+for (const s of $$("#mon-mode span")) s.addEventListener("click", () => setMonMode(s.dataset.v));
+$("#rp-run").addEventListener("change", e => { S.replay.run = e.target.value; });
+$("#rp-env").addEventListener("change", e => { S.replay.envKind = e.target.value; renderReplaySelects(); });
+$("#rp-curve").addEventListener("change", e => { S.replay.envCurve = e.target.value; });
+$("#rp-space").addEventListener("change", e => { S.replay.envSpace = e.target.value; });
+$("#rp-values").addEventListener("change", e => { S.replay.envValues = e.target.value; });
+$("#rp-agent").addEventListener("change", e => { S.replay.agent = { name: e.target.value, params: {} }; renderReplayAgentParams(); });
+$("#rp-run-btn").addEventListener("click", runReplay);
+$("#rp-play").addEventListener("click", playReplay);
+$("#rp-step-back").addEventListener("click", () => stepMon(-1));
+$("#rp-step-fwd").addEventListener("click", () => stepMon(1));
+$("#rp-slider").addEventListener("input", e => { S.mon.index = +e.target.value; renderTransport(); renderMonitorCharts(S.results); });
+$("#rp-lock").addEventListener("click", () => { S.replay.lock = !S.replay.lock; $("#rp-lock").classList.toggle("on", S.replay.lock); });
+for (const s of $$("#rp-speed span")) s.addEventListener("click", () => { S.replay.speed = +s.dataset.v; renderTransport(); });
+setMonMode("live");

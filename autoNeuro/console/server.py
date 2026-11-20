@@ -21,6 +21,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "autoNeuro"))
+sys.path.insert(0, str(REPO))  # research.benchmark resolves as a namespace package
 
 from agent.agent import make_agent, AGENTS, available_agents  # noqa: E402
 from core.config import RunConfig  # noqa: E402
@@ -51,6 +52,8 @@ class Console:
         self.log_path = self.repo / "results" / "console_run.log"
         # the run lock (one live run at a time) lives there too
         self.lock_path = self.repo / "results" / ".console.lock"
+        # per-folder decision-map cache (G9): live polls must not re-parse decisions
+        self._decision_cache: dict = {}
 
     def tasks(self) -> list[dict]:
         lib = TaskLibrary(self.tasks_dir)
@@ -272,19 +275,43 @@ class Console:
         for t, b in zip(task_names, block_ids):
             if b > 0 and b != last:
                 seq.append(t); last = b
-        decisions = {}
-        for f in (root / "agent_decision_debug").glob("agent_decision_block*.json"):
-            m = _BLOCK_RE.search(f.name)
-            if m:
+        try:
+            dkey = (str(root), root.stat().st_mtime)
+        except OSError:
+            dkey = None
+        cached = None if dkey is None else self._decision_cache.get(dkey)
+        if cached is not None:
+            decisions, normalised = cached
+        else:
+            decisions = {}
+            for f in (root / "agent_decision_debug").glob("agent_decision_block*.json"):
+                m = _BLOCK_RE.search(f.name)
+                if m:
+                    try:
+                        with open(f) as fh:
+                            decisions[int(m.group(1))] = json.load(fh)
+                    except Exception:
+                        pass
+            agent_params = None
+            if (root / "run_config.yaml").exists():
                 try:
-                    with open(f) as fh:
-                        decisions[int(m.group(1))] = json.load(fh)
+                    _rc = yaml.safe_load(open(root / "run_config.yaml")) or {}
+                    agent_params = (_rc.get("agent") or {}).get("params")
+                except Exception:
+                    agent_params = None
+            normalised = {}
+            for B, d in decisions.items():
+                try:
+                    n = normalise_decision(int(B), d)
+                    n["health"] = decision_health(n, agent_params)
+                    normalised[int(B)] = n
                 except Exception:
                     pass
-        latest = None
-        if decisions:
-            B, d = max(decisions.items())
-            latest = normalise_decision(B, d)
+            if dkey is not None:
+                self._decision_cache[dkey] = (decisions, normalised)
+                if len(self._decision_cache) > 64:
+                    self._decision_cache.pop(next(iter(self._decision_cache)))
+        latest = normalised.get(max(normalised)) if normalised else None
         timing, init = [], None
         log = root / "logs" / "Acquisition.log"
         if log.exists():
@@ -345,8 +372,131 @@ class Console:
                 "started": started, "block_seconds": self.block_seconds(run_cfg, space),
                 "metrics": metric_list,
                 "coords": [list(map(float, c)) for c in coords] if coords is not None else [],
-                "n_decisions": len(decisions), "latest": latest, "timing": timing, "init_seconds": init,
+                "n_decisions": len(decisions), "latest": latest, "decisions": normalised, "timing": timing, "init_seconds": init,
                 "running": self.running() and self.proc_started is not None and (root.stat().st_mtime >= self.proc_started - 5)}
+
+    # ---------------------------------------------------------------- replay player
+    def replay_runs(self) -> list[dict]:
+        """The recorded runs the replay player can drive (independent of results_root)."""
+        from research.benchmark import RecordedRun, list_recorded_runs
+        root = self.repo / "research" / "recorded_runs"
+        if not root.is_dir():
+            return []
+        out = []
+        for p in sorted(list_recorded_runs(root)):
+            try:
+                run = RecordedRun(p)
+                out.append({"folder": str(p.relative_to(self.repo)), "name": p.name,
+                            "n_blocks": run.n_blocks_with_metric, "tasks": len(run.space)})
+            except Exception:
+                continue
+        return out
+
+    def replay(self, run: str | None, agent: dict, burn_in: list | None, blocks: int | None, seed: int,
+               env: dict | None = None) -> dict:
+        """One full replay episode through the benchmark engine (identical decisions),
+        with the agent's state captured after every agent-driven block.
+
+        env selects the environment: {"kind": "recorded", "run": <folder>} (default;
+        `run` alone also works), {"kind": "synthetic", "curve": peaked|ramp|flat,
+        "noise_sd", "spread"} on the paper's space, or {"kind": "synthetic",
+        "surface": "user", "space": <spaces file>, "values": {task: value}} /
+        {"peak": {"task": ..., "height": ...}} on a user-designed experiment space.
+        """
+        from research.benchmark import (PAPER_BURN_IN, PAPER_SPACE, RECORDED_NOISE_SD, RECORDED_SPREAD,
+                                        Replay, RecordedRun, Synthetic, build_agent, simulate_session,
+                                        synthetic_curves)
+        env = dict(env or {})
+        kind = env.get("kind") or "recorded"
+        space_name, space_path = "paper_space.json", "research/recorded_runs/paper_space.json"
+        if kind == "synthetic" and env.get("surface") == "user":
+            space_file = str(env["space"])
+            space = DiscreteSpace.from_file(self.repo / space_file)
+            space_name, space_path = Path(space_file).name, space_file
+            noise_sd = float(env.get("noise_sd") or RECORDED_NOISE_SD)
+            if "peak" in env:
+                p = env["peak"]
+                means = np.zeros(len(space))
+                if p.get("task") not in space.task_ids:
+                    raise ValueError(f"peak task {p.get('task')!r} not in the space")
+                means[space.index_of(p["task"])] = float(p.get("height") or 3.0)
+            else:
+                values = dict(env.get("values") or {})
+                unknown = [t for t in values if t not in space.task_ids]
+                if unknown:
+                    raise ValueError(f"values name tasks not in the space: {unknown}")
+                means = np.array([float(values.get(t, 0.0)) for t in space.task_ids])
+            source = Synthetic(space, means, noise_sd, "user")
+        elif kind == "synthetic":
+            curve = str(env.get("curve") or "peaked")
+            noise_sd = float(env.get("noise_sd") or RECORDED_NOISE_SD)
+            spread = float(env.get("spread") or RECORDED_SPREAD)
+            space_file = env.get("space")
+            if space_file:
+                # a user-chosen experiment space: the same three curves, generalized
+                space = DiscreteSpace.from_file(self.repo / space_file)
+                space_name, space_path = Path(space_file).name, space_file
+                x = np.asarray(space.coordinates)[:, 0]
+                if curve == "peaked":
+                    peak_at = float(env.get("peak_at", x[min(3, len(x) - 1)]))
+                    width = max(space.nearest_neighbour_distance(), 1e-6)
+                    bump = np.exp(-0.5 * ((x - peak_at) / width) ** 2)
+                    means = (bump - bump.min()) / (bump.max() - bump.min()) * spread
+                elif curve == "ramp":
+                    means = (x - x.min()) / (x.max() - x.min()) * spread if x.max() > x.min() else np.zeros_like(x)
+                else:
+                    means = np.zeros_like(x)
+                source = Synthetic(space, means, noise_sd, curve)
+            else:
+                space = DiscreteSpace.from_summary(PAPER_SPACE)
+                source = next((s for s in synthetic_curves(space, noise_sd, spread) if s.name == curve), None)
+                if source is None:
+                    raise ValueError(f"unknown synthetic curve {curve!r} (peaked, ramp, flat)")
+        else:
+            run_dir = (self.repo / (env.get("run") or run)).resolve()
+            if not run_dir.is_dir():
+                raise FileNotFoundError(env.get("run") or run)
+            rec = RecordedRun(run_dir)
+            source = Replay(rec)
+            space = DiscreteSpace.from_summary(PAPER_SPACE)
+        agent_name = str(agent.get("name") or "gp")
+        params = dict(agent.get("params") or {})
+        burn = list(burn_in or [])
+        if not burn:
+            burn = PAPER_BURN_IN if kind == "recorded" else space.task_ids[:min(5, len(space))]
+        known = set(space.task_ids)
+        missing = [t for t in burn if t not in known]
+        if missing:
+            raise ValueError(f"burn-in tasks not in the space: {missing}")
+        n_default = rec.n_blocks_with_metric if kind == "recorded" else int(env.get("blocks") or 50)
+        n = min(int(blocks or n_default), len(space) * 6 if kind != "recorded" else rec.n_blocks_with_metric)
+        ag = build_agent(agent_name, **params)
+        df = simulate_session(ag, source, space, n, burn, int(seed), label=agent_name, capture_state=True)
+        blocks_out = []
+        for i, row in df.iterrows():
+            task_id = space.task_ids[int(row["arm"])]
+            st = row["state"]
+            norm = None
+            if st is not None:
+                norm = normalise_decision(int(row["block"]) + 1,
+                                          {"agent_state": st, "optimum": {"discrete_task_id": task_id}})
+                norm["health"] = decision_health(norm, params)
+            blocks_out.append({"block": int(row["block"]) + 1, "task": task_id,
+                               "value": float(row["reward"]),
+                               "kind": "burn-in" if st is None else "agent",
+                               "decision_ms": None if st is None else float(row["decision_seconds"]) * 1000.0,
+                               "state": norm})
+        return {"run": env.get("run") or run, "env": {"kind": kind,
+                                                      "curve": env.get("curve") if kind == "synthetic" else None,
+                                                      "surface": env.get("surface") if kind == "synthetic" else None,
+                                                      "space": env.get("space") if kind == "synthetic" else None},
+                "agent": {"name": agent_name, "params": params}, "seed": int(seed),
+                "n_blocks": n, "burn_in": burn,
+                "space": {"name": space_name, "path": space_path,
+                          "dimensions": list(space.dimensions),
+                          "tasks": [{"task": t, "at": [float(c) for c in coord]}
+                                    for t, coord in zip(space.task_ids, space.coordinates)]},
+                "blocks": blocks_out}
 
     def space_of_run(self, root: Path) -> dict | None:
         name = None
@@ -615,6 +765,8 @@ def make_handler(console: Console):
                     return self._json(200, console.config(q["name"]))
                 if u.path == "/api/results":
                     return self._json(200, console.results(q["folder"]))
+                if u.path == "/api/replay/runs":
+                    return self._json(200, console.replay_runs())
                 if u.path == "/api/run":
                     return self._json(200, {**console.run_state(), "log": console.log_tail(int(q.get("n", 60)))})
                 if u.path == "/api/run/log":
@@ -640,6 +792,10 @@ def make_handler(console: Console):
                     return self._json(200, console.stop())
                 if u.path == "/api/run/log/save":
                     return self._json(200, {"saved": console.save_log()})
+                if u.path == "/api/replay":
+                    return self._json(200, console.replay(body.get("run"), body.get("agent") or {},
+                                                          body.get("burn_in"), body.get("blocks"),
+                                                          body.get("seed", 0), body.get("env")))
                 if u.path == "/api/task":
                     return self._json(200, {"folder": console.add_task(body)})
                 if u.path == "/api/open":
@@ -661,6 +817,43 @@ def _clean(xs):
     for x in np.asarray(xs, dtype=float).reshape(-1):
         out.append(None if not np.isfinite(x) else float(x))
     return out
+
+
+def decision_health(norm: dict, params: dict | None = None) -> dict:
+    """Degeneracy flags for one decision record — the paper's posterior checks, live.
+
+    Surfaces (never suppresses) the fits the paper diagnosed post-hoc: the length
+    scale sitting on its configured bounds, the white-noise term at/near its
+    maximal value (Supp Fig 2's regime), a collapsed posterior sigma, and a flat
+    posterior mean. Purely observational: computed in the console from the
+    decision record, zero pipeline cost.
+    """
+    flags, level = [], "ok"
+    ls = norm.get("length_scale")
+    bounds = None
+    if params:
+        b = params.get("len_scale_bounds")
+        if isinstance(b, (list, tuple)) and len(b) == 2:
+            bounds = (float(b[0]), float(b[1]))
+    if ls is not None and bounds:
+        lo, hi = bounds
+        eps = 0.01 * (hi - lo)
+        if ls <= lo + eps or ls >= hi - eps:
+            flags.append(f"length scale {ls:.3f} at its bounds {bounds}")
+    noise = norm.get("noise_level")
+    if noise is not None and noise >= 0.8:
+        flags.append(f"noise level {noise:.2f} dominant (the paper's maximal-noise regime)")
+    sigma = [s for s in (norm.get("sigma") or []) if s is not None]
+    if len(sigma) >= 2 and float(np.mean(sigma)) < 0.05:
+        flags.append("posterior sigma collapsed (overconfident fit)")
+    mu = [m for m in (norm.get("mu") or []) if m is not None]
+    if len(mu) >= 2 and max(mu) - min(mu) < 1e-6:
+        flags.append("posterior mean flat across the space")
+    if len(flags) >= 2:
+        level = "degenerate"
+    elif flags:
+        level = "watch"
+    return {"level": level, "flags": flags}
 
 
 def normalise_decision(block: int, d: dict) -> dict:

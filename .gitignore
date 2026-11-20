@@ -168,3 +168,4 @@ results/
 /native_reference.nii.gz
 /parcel_brain_mask_overlay.png
 /native_to_standard_fwd_data.pkl
+/Data/
