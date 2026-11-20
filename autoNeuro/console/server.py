@@ -613,6 +613,7 @@ def serve(port: int = 8765, open_browser: bool = True, console: Console | None =
     thread.start()
     url = f"http://127.0.0.1:{port}/"
     print(f"AutoNeuro console: {url}")
+    print(f"runs started from this console will use: {PYTHON}")
     if open_browser:
         webbrowser.open(url)
     return httpd
