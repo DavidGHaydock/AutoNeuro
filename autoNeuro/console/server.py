@@ -225,6 +225,17 @@ class Console:
         self.check_metric_against_mask(rc.metric.name, mask)
         for part in (rc.metric.params or {}).get("parts") or []:
             self.check_metric_against_mask(part["name"], mask)
+        # burn-in tasks must exist in the referenced space: fail at Save, not at run time
+        burn_in = list((rc.run or {}).get("burn_in") or [])
+        if burn_in:
+            spath = rc.space_path()
+            if not spath.exists():
+                raise ValueError(f"space {rc.space} cannot be read; burn-in tasks cannot be validated")
+            sp = yaml.safe_load(open(spath)) or {}
+            known = {str(t.get("task")) for t in (sp.get("tasks") or [])}
+            missing = [t for t in burn_in if t not in known]
+            if missing:
+                raise ValueError(f"burn-in tasks not in the space {rc.space}: {missing}")
         self.configs_dir.mkdir(exist_ok=True)
         with open(self.configs_dir / name, "w") as f:
             yaml.safe_dump(cfg, f, sort_keys=False)
