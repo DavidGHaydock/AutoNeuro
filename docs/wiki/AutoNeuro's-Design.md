@@ -52,13 +52,13 @@ The following sections will provide a conceptual overview of each of these three
 - In our demonstration study (see paper), we took the difference between the z-statistic of two different ROIs in the brain. In practice, this metric can be anything the user would like; connectivity measures, model outputs, whatever.
 - Seven metrics are built in (plus a sequential Kalman-GLM variant); they are registered in `autoNeuro/processing/metrics.py` and chosen from the run config. 
 
-## 3. Agent
+## 3. Surrogate
 
-- The agent is the model used to choose the next experimental block based on the brain metric to experiment space mapping. The main points to consider when designing the agent are; the model used, the internal configuration of the model, and the acquisition function.
+- The surrogate (or "agent") is the model used to choose the next experimental block based on the brain metric to experiment space mapping. The main points to consider when designing the agent are; the model used, the internal configuration of the model, and the acquisition function.
 - The model used can be anything that would model the relationship between experiment and brain response. 
 - The default implementation is a Gaussian Process, which uses a covariance model called a Matern kernel. The Matern kernel is well suited for small, discrete space modelling. Other Gaussian Process covariance models could be used here (say a model better suited for modelling continuous spaces), or entirely different models (such as say, multi-armed bandits) based on the objective of the experiment.
 - The hyper-parameters that define how the model behaves need to be configured to the space and metric used. In the default implementation of the GP, these are things like the length scale, extent of noise modelling, or the smoothness of the kernel.
-- Finally, the acquisition function. Following the fitting of the covariance model onto the observed relationship, the model predicts brain metric values across the whole experiment space. 
+- Finally, the search protocol (or acquisition function). Following the fitting of the covariance model onto the observed relationship, the model predicts brain metric values across the whole experiment space. 
 - This output is used in the acquisition function to choose the next task. In the default implementation, the Upper Confidence Bound (UCB) is used. In the demonstration study, the UCB can be altered by the user to weight the extent to which the models uncertainty about the brain-experiment relationship influences the next experiment to select. Note that again, any function can be used in place of UCB, depending on the goals of the user.
 - Besides the GP, the system ships with bandit, fixed-sequence and random agents, and an extended catalogue (Optuna TPE/NSGA-II, BoTorch, and a deep surrogate) that is enabled by installing the optional packages. See [Running AutoNeuro](./Running-AutoNeuro.md) for the details.
 
