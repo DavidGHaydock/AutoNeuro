@@ -600,11 +600,13 @@ function renderRunPage() {
   renderSum(); renderBurnin(); renderMotionRule(); renderWarmStart(); renderRunButtons(); renderDirty();
 }
 function blockSeconds() {
-  // the first task of the space being run (tasks in one space usually share a block length)
-  const d = S.draft, first = S.space && S.space.tasks.length ? S.space.tasks[0].task : null;
-  const t = S.state.tasks.find(x => x.id === first) || S.state.tasks[0]; if (!t) return null;
-  const sd = d.run.stimulus_duration ?? t.duration, isi = d.run.isi ?? t.isi, ins = d.run.instructions_duration ?? t.instructions_duration;
-  return ins + t.n_stimuli * (sd + isi);
+  // the longest task in the space being run — an honest upper bound on block length
+  const d = S.draft;
+  const ids = S.space && S.space.tasks.length ? S.space.tasks.map(t => t.task) : null;
+  const ts = ids ? ids.map(id => S.state.tasks.find(x => x.id === id)).filter(Boolean) : [];
+  if (!ts.length) ts.push(S.state.tasks[0]); if (!ts[0]) return null;
+  const secs = t => { const sd = d.run.stimulus_duration ?? t.duration, isi = d.run.isi ?? t.isi, ins = d.run.instructions_duration ?? t.instructions_duration; return ins + t.n_stimuli * (sd + isi); };
+  return Math.max(...ts.map(secs));
 }
 function renderSum() {
   const d = S.draft, block = blockSeconds(), box = $("#r-sum"); box.innerHTML = "";

@@ -373,16 +373,21 @@ class Console:
         return c.space_file
 
     def block_seconds(self, run_cfg: dict | None, space: dict | None) -> float | None:
-        """Seconds per task block for a run."""
+        """Seconds per task block for a run: the longest task in the space, so the
+        estimate is an honest upper bound rather than the first task's number."""
         try:
             lib = TaskLibrary(self.tasks_dir)
-            tid = (space or {}).get("tasks", [{}])[0].get("task") or lib.task_ids[0]
-            m = lib.variants[tid][0]
+            tids = [t.get("task") for t in (space or {}).get("tasks", []) if t.get("task")]
+            tids = tids or lib.task_ids[:1]
             run = (run_cfg or {}).get("overrides") or {}
-            sd = run.get("stimulus_duration") or m.stimuli[0].duration
-            isi = run.get("isi") if run.get("isi") is not None else m.stimuli[0].isi
-            ins = run.get("instructions_duration") if run.get("instructions_duration") is not None else m.instructions_duration
-            return float(ins + len(m.stimuli) * (sd + isi))
+            durations = []
+            for tid in tids:
+                m = lib.variants[tid][0]
+                sd = run.get("stimulus_duration") or m.stimuli[0].duration
+                isi = run.get("isi") if run.get("isi") is not None else m.stimuli[0].isi
+                ins = run.get("instructions_duration") if run.get("instructions_duration") is not None else m.instructions_duration
+                durations.append(float(ins + len(m.stimuli) * (sd + isi)))
+            return max(durations) if durations else None
         except Exception:
             return None
 
