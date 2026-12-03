@@ -76,10 +76,10 @@ This work is a development upon the Automatic Neuroscientist:
 *Lorenz, R., Monti, R. P., Violante, I. R., Anagnostopoulos, C., Faisal, A. A., Montana, G., & Leech, R. (2016). The Automatic Neuroscientist: A framework for optimizing experimental design with closed-loop real-time fMRI. NeuroImage, 129, 320-334.*  
 https://www.sciencedirect.com/science/article/pii/S1053811916000380
 
-# Revision code (2026)
+# The code
 
-This is the code as it stands for the revision. The paper's agent and loop are unchanged and are still the
-defaults; everything else is optional and set from a run config.
+This is the current codebase: the paper's agent and loop are the defaults, and everything else is optional,
+set from a run config.
 
 Main files:
 
@@ -87,9 +87,9 @@ Main files:
   the space), `bandit` (UCB1 or Thompson), `fixed_sequence`, `random`.
 - `autoNeuro/processing/motion.py`: framewise displacement per block and the rule for high-motion blocks
   (drop them or trust them less). Off unless `motion_threshold_mm` is set.
-- `autoNeuro/processing/metrics.py`: the metrics. The paper's two-region GLM contrast, `region_contrast`
-  (any regions, z or beta, optional AR(1) prewhitening), percent signal change, pair correlation, DySCo
-  entropy, weighted sums.
+- `autoNeuro/processing/metrics.py`: the metrics. The paper's two-region GLM contrast (AR(1) prewhitening
+  of the residuals is the default), `region_contrast` (any regions, z or beta), percent signal change,
+  pair correlation, DySCo entropy, weighted sums.
 - `autoNeuro/processing/processing.py`: preprocessing and the block design. `run.block_regressor: level`
   switches to an unscaled block regressor; the default is still the paper's.
 - `autoNeuro/core/main.py`: the scanner loop. The GLM is now fitted without the dummy volumes.
