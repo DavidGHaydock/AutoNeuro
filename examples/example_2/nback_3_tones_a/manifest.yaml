@@ -1,0 +1,49 @@
+# 3-back, tones, variant a: 12 stimuli, targets at positions [6, 11, 12]
+task_id: nback_3_tones
+type: auditory
+instructions: Keep your eyes on the cross. Press the button when the tone is the same
+  as the one three before it.
+instructions_duration: 4.0
+response:
+  window: 2.0
+stimuli:
+- file: G4.wav
+  duration: 0.5
+  isi: 1.5
+- file: C4.wav
+  duration: 0.5
+  isi: 1.5
+- file: A4.wav
+  duration: 0.5
+  isi: 1.5
+- file: C5.wav
+  duration: 0.5
+  isi: 1.5
+- file: A4.wav
+  duration: 0.5
+  isi: 1.5
+- file: A4.wav
+  duration: 0.5
+  isi: 1.5
+  target: true
+- file: D4.wav
+  duration: 0.5
+  isi: 1.5
+- file: B4.wav
+  duration: 0.5
+  isi: 1.5
+- file: C5.wav
+  duration: 0.5
+  isi: 1.5
+- file: F4.wav
+  duration: 0.5
+  isi: 1.5
+- file: B4.wav
+  duration: 0.5
+  isi: 1.5
+  target: true
+- file: C5.wav
+  duration: 0.5
+  isi: 1.5
+  target: true
+n_repeats: 1

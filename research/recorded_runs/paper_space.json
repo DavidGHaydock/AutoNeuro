@@ -1,0 +1,46 @@
+{
+  "_note": "Reconstructed 2026-10-18 from tasks/generate_task_space.py (one stimulus dimension, five levels, axis -1..1) and verified against the visited_coords/task_names pickles of all Feb 2026 recorded runs. The generated_test/ folder that held the original is gitignored and was not preserved.",
+  "dimensions": [
+    "dimension_1"
+  ],
+  "dimension_labels": {
+    "dimension_1": "task_dimension"
+  },
+  "tasks": [
+    {
+      "task_id": "fast_tap",
+      "variant_id": "fast_tap_variant_1",
+      "dimension_values": {
+        "dimension_1": -1.0
+      }
+    },
+    {
+      "task_id": "slow_tap",
+      "variant_id": "slow_tap_variant_1",
+      "dimension_values": {
+        "dimension_1": -0.5
+      }
+    },
+    {
+      "task_id": "rest",
+      "variant_id": "rest_variant_1",
+      "dimension_values": {
+        "dimension_1": 0.0
+      }
+    },
+    {
+      "task_id": "low_opac_checker",
+      "variant_id": "low_opac_checker_variant_1",
+      "dimension_values": {
+        "dimension_1": 0.5
+      }
+    },
+    {
+      "task_id": "high_opac_checker",
+      "variant_id": "high_opac_checker_variant_1",
+      "dimension_values": {
+        "dimension_1": 1.0
+      }
+    }
+  ]
+}

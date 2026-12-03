@@ -1,0 +1,55 @@
+{
+  "chosen_point": [
+    0.5
+  ],
+  "chosen_task_id": "low_opac_checker",
+  "candidate_coords": [
+    [
+      -1.0
+    ],
+    [
+      -0.5
+    ],
+    [
+      0.0
+    ],
+    [
+      0.5
+    ],
+    [
+      1.0
+    ]
+  ],
+  "selection_values": [
+    12.376122735946744,
+    12.434195769454561,
+    15.075431182522252,
+    16.93015045875229,
+    13.289892902899604
+  ],
+  "posterior_mean": [
+    -2.095556188165779,
+    -1.9313205355009126,
+    0.7183135112115382,
+    2.56875683938573,
+    0.5990799012834177
+  ],
+  "posterior_variance": [
+    0.3172074616475213,
+    0.3125705352765612,
+    0.31220516058735936,
+    0.31239115500156095,
+    0.2439408020414002
+  ],
+  "backend": {
+    "backend": "sklearn_gp",
+    "kernel": "WhiteKernel(noise_level=0.0555) + 1**2 * Matern(length_scale=0.548, nu=2)",
+    "fix_amplitude": true,
+    "nu": 2.0
+  },
+  "selection_policy": "ucb",
+  "observation_variances": null,
+  "calibration": null,
+  "n_observations": 6,
+  "wall_clock": 1795084069.180109
+}

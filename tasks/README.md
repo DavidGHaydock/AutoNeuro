@@ -1,11 +1,15 @@
-Place your own tasks here.  
-  
-You will need:
-1. A `task_space.json` file to indicate task location in the search space
-2. A `task_index.json` to indicate where to find the stimuli for each task in the task_space.
-3. A set of folders with the correct task_id so that the task_index can recover the correct files.
-4. A `metadata.json` file in each of the folders that indicates its contents.
+# Tasks
 
+One folder per task: a `manifest.yaml` and the stimulus files it names. Where a task sits in the
+experiment space is set separately, in `spaces/*.yaml`. The block design is computed from the
+timings in the manifest when the run starts.
 
-There are example tasks that show the formatting required for AutoNeuro to read your tasks.  
-For more information on the specifics of task space set-up, see the [Experiment Set-up guide](https://github.com/Mimbero/AutoNeuro/wiki/Integrating_own_Experiment) in the wiki.
+Manifest fields: `task_id`, `type` (visual or auditory), `instructions`, `instructions_duration`,
+`stimuli` (list of `{file, duration, isi}` in seconds), and optionally `response`:
+
+- `targets`: press for target stimuli; scored as hits, false alarms, d' and RT
+- `rate`: tapping; scored as presses per second against `expected_rate`
+- no `response`: passive (rest, checkerboards)
+
+The five paper tasks use 4 s instructions, a 12 s stimulus and a 1 s gap. A set of tasks can go in
+a subfolder with its own `spaces/` and `configs/`; see `examples/example_2/`.

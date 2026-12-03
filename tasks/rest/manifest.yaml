@@ -1,0 +1,6 @@
+task_id: rest
+type: visual
+instructions: "This is a rest block. Keep still."
+instructions_duration: 4
+stimuli:
+  - {file: fixation_cross.png, duration: 12.0, isi: 1.0}

@@ -1,0 +1,29 @@
+# The February 2026 pilot, as a run config. Loaded by core/run_config.py.
+space: ../spaces/default_1d.yaml
+
+agent:
+  name: gp
+  params:
+    acquisition: ucb
+    kappa0: 50.0
+    kappa_heuristic: inv_log_decay
+    len_scale_init: 1.0
+    len_scale_bounds: [0.1, 1.0]
+    matern_nu: 2.0
+    white_noise: 0.1
+
+metric:
+  name: two_regions_glm_diff
+
+run:
+  total_task_blocks: 50
+  burn_in: [high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker]
+
+modality:
+  name: fmri
+  tr_in_seconds: 1
+  n_dummy_seconds: 8
+
+presentation:
+  screen_number: 1
+  keypress_code: 54

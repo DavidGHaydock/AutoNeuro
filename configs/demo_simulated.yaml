@@ -1,0 +1,24 @@
+# Demo: the paper's experiment on the simulated scanner (no data needed). Run from the repo root:
+#   .venv/bin/python run_experiment.py --config configs/demo_simulated.yaml
+space: ../spaces/default_1d.yaml
+
+agent:
+  name: gp
+  params: {acquisition: ei}
+
+metric:
+  name: two_regions_glm_diff
+
+run:
+  total_task_blocks: 20
+  burn_in: [high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker]
+
+modality:
+  name: fmri
+  acquisition_source: simulated
+  tr_in_seconds: 1
+  n_dummy_seconds: 4
+
+presentation:
+  screen_number: 0
+  keypress_code: 54

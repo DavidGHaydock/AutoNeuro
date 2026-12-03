@@ -1,0 +1,48 @@
+# 3-back, letters, variant b: 12 stimuli, targets at positions [5, 7, 12]
+task_id: nback_3_letters
+type: visual
+instructions: Press the button when the letter is the same as the one three before
+  it.
+instructions_duration: 4.0
+response:
+  window: 2.0
+stimuli:
+- file: H.png
+  duration: 0.5
+  isi: 1.5
+- file: J.png
+  duration: 0.5
+  isi: 1.5
+- file: S.png
+  duration: 0.5
+  isi: 1.5
+- file: M.png
+  duration: 0.5
+  isi: 1.5
+- file: J.png
+  duration: 0.5
+  isi: 1.5
+  target: true
+- file: R.png
+  duration: 0.5
+  isi: 1.5
+- file: M.png
+  duration: 0.5
+  isi: 1.5
+  target: true
+- file: K.png
+  duration: 0.5
+  isi: 1.5
+- file: N.png
+  duration: 0.5
+  isi: 1.5
+- file: J.png
+  duration: 0.5
+  isi: 1.5
+- file: C.png
+  duration: 0.5
+  isi: 1.5
+- file: N.png
+  duration: 0.5
+  isi: 1.5
+  target: true

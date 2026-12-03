@@ -68,90 +68,61 @@ def save_glm_step(step_name: str, block_id: int, data, folder):
         json.dump(safe_data, f)
 
 
-def save_agent_decision(
-    block_id,
-
-    # Kernel parameters
-    theta,
-    theta_names,
-    theta_bounds,
-    length_scales,
-    noise_level,
-    nu,
-    log_mll,
-    # Acquisition
-    acq_name,
-    kappa,
-    # Decision
-    chosen_point,
-    chosen_task_id,
-    # Predictions
-    y_normed,
-    PredResponse,
-    StdResponse,
-    acq_vals,
-    # Objects
-    gpr,
-    folder
-):
-
+def save_agent_decision(block_id: int, info: dict, task_id: str, folder):
     debug_folder = Path(folder) / "agent_decision_debug"
     debug_folder.mkdir(parents=True, exist_ok=True)
 
-    info = {
-        # =========================================================
-        # 1. Kernel & Hyper-parameters
-        # =========================================================
+    record = {
         "kernel": {
-            "theta": np.asarray(theta).tolist(),
-            "theta_names": list(theta_names),
-            "theta_bounds": np.asarray(theta_bounds).tolist(),
-
+            "theta": np.asarray(info["theta"]).tolist(),
+            "theta_names": list(info["theta_names"]),
+            "theta_bounds": np.asarray(info["theta_bounds"]).tolist(),
             "interpreted": {
-                "length_scales": np.asarray(length_scales).tolist(),
-                "noise_level": float(noise_level),
-                "nu": float(nu)
-            }
+                "length_scales": float(info["length_scale"]),
+                "noise_level": float(info["noise_level"]),
+                "nu": float(info["nu"]),
+            },
         },
-
-        # =========================================================
-        # 2. Model fit quality
-        # =========================================================
-        "log_marginal_likelihood": float(log_mll),
-
-        # =========================================================
-        # 3. Acquisition function
-        # =========================================================
+        "log_marginal_likelihood": float(info["log_marginal_likelihood"]),
         "acquisition": {
-            "name": acq_name,
-            "kappa": float(kappa),
-            "values": np.asarray(acq_vals).tolist()
+            "name": "UCB",
+            "kappa": float(info["kappa"]),
+            "values": np.asarray(info["acq"]).tolist(),
         },
-
-        # =========================================================
-        # 4. Predictions over discrete task space
-        # =========================================================
         "predictions": {
-            "mu": np.asarray(PredResponse).tolist(),
-            "sigma": np.asarray(StdResponse).tolist(),
-            "y_normed": np.asarray(y_normed).tolist()
+            "mu": np.asarray(info["mu"]).tolist(),
+            "sigma": np.asarray(info["sigma"]).tolist(),
         },
-
-        # =========================================================
-        # 5. Decision
-        # =========================================================
         "optimum": {
-            "continuous_point": np.asarray(chosen_point).tolist(),
-            "discrete_task_id": chosen_task_id
-        }
+            "continuous_point": np.asarray(info["continuous_point"]).tolist(),
+            "discrete_task_id": task_id,
+        },
+        "y_normed": np.asarray(info["y_normed"]).tolist(),
     }
+    with open(debug_folder / f"agent_decision_block{block_id}.json", "w") as f:
+        json.dump(record, f, indent=2)
 
-    # ----- Save JSON -----
-    json_path = debug_folder / f"agent_decision_block{block_id}.json"
-    with open(json_path, "w") as f:
-        json.dump(info, f, indent=2)
+    if info.get("gpr") is not None:
+        with open(debug_folder / f"agent_decision_block{block_id}_gpr.pkl", "wb") as f:
+            pickle.dump(info["gpr"], f)
 
-    # ----- Save full GP object -----
-    gpr_path = debug_folder / f"agent_decision_block{block_id}_gpr.pkl"
-    with open(gpr_path, "wb") as f:
-        pickle.dump(gpr, f)
+
+def load_warm_start(folder, space):
+    """A previous run's blocks as (indices into this space, metric values)."""
+    folder = Path(folder)
+    with open(folder / "task_names_data.pkl", "rb") as f:
+        names = pickle.load(f)
+    with open(folder / "block_ids_data.pkl", "rb") as f:
+        bids = pickle.load(f)
+    with open(folder / "visited_metrics_data.pkl", "rb") as f:
+        metrics = np.asarray(pickle.load(f), float).reshape(-1)
+    seq, last = [], None
+    for t, b in zip(names, bids):
+        if b > 0 and b != last:
+            seq.append(t); last = b
+    k = min(len(seq), len(metrics))
+    idx, vals = [], []
+    for t, m in zip(seq[:k], metrics[:k]):
+        if t in space.task_ids:
+            idx.append(space.task_ids.index(t)); vals.append(float(m))
+    return np.asarray(idx, int), np.asarray(vals, float)

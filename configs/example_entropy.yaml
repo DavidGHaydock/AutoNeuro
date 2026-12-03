@@ -1,0 +1,13 @@
+# Example: optimise DySCo entropy of the mask's regions within each block (4 blocks, 2 burn-in, simulated scanner).
+# With the two-label mask this is a function of the two regions' correlation; a parcellation with more labels in
+# Data/mask gives it its real meaning. Swap the metric line for any of:
+#   metric: {name: two_regions_glm_diff, params: {scale: beta, prewhiten: ar1}}
+#   metric: {name: region_contrast, params: {weights: {0: 1, 1: -1}}}
+#   metric: {name: percent_signal_change, params: {region: 0, lag_volumes: 3}}
+#   metric: {name: pair_correlation, params: {regions: [0, 1]}}
+space: ../spaces/default_1d.yaml
+agent: {name: gp, params: {acquisition: ei}}
+metric: {name: dysco_entropy, params: {lag_volumes: 2}}
+run: {total_task_blocks: 4, burn_in: [rest, high_opac_checker], logged_metrics: [two_regions_glm_diff, pair_correlation]}
+modality: {name: fmri, acquisition_source: simulated, tr_in_seconds: 1, n_dummy_seconds: 4}
+presentation: {screen_number: 0}

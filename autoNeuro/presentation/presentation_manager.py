@@ -32,6 +32,7 @@ from pyglet.window import key
 
 # --- Audio ---
 import io
+import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
@@ -78,10 +79,11 @@ class PresentationPlanExecutor:
         self.phase_start_time = None
         self._last_stimulus_logged = None
 
-    def start_plan(self, plan: List[dict]):
+    def start_plan(self, plan: List[dict], block_id=None):
         """
-        Start executing a new presentation plan from the beginning.
+        Start executing a new presentation plan from the beginning. block_id tags the onsets and presses it reports.
         """
+        self.block_id = block_id
         self.presentation_plan = plan
         self.current_index = 0
         self.plan_start_time = time.time()
@@ -198,6 +200,12 @@ class PresentationPlanExecutor:
         self.state = event.get('type', 'unknown')
         self.data = event
         self.phase_start_time = time.time()
+        if self.state in ('stimulus', 'playing_audio'):
+            self._send_feedback({'status': 'stimulus_onset', 'block_id': getattr(self, 'block_id', None),
+                                 'index': event.get('index'), 'target': bool(event.get('target', False)),
+                                 'window': event.get('response_window'), 'task_id': event.get('task_id'),
+                                 'kind': event.get('response_kind', 'passive'), 'expected_rate': event.get('expected_rate'),
+                                 'timestamp': self.phase_start_time})
         # Reset audio trigger guard when moving to a new event
         self._audio_playing = False
         self._audio_event_index = None
@@ -319,18 +327,16 @@ class AudioPlaybackManager:
        """
        Play audio from raw bytes, repeating it n_repeats times.
        Sends feedback on success or failure.
-       NOTE: This is a blocking call due to sd.wait().
+       Non-blocking: sounddevice plays in its own thread, so the pyglet loop keeps handling key presses (and
+       their timestamps) while the sound plays. Repeats are played as one buffer.
        """
        try:
            audio_stream = io.BytesIO(audio_bytes)
            data, samplerate = sf.read(audio_stream, dtype='float32')
-
-           for i in range(n_repeats):
-            sd.play(data, samplerate)
-            sd.wait()  # Blocking until playback finishes
-
-            # ✅ Explicitly tell the parent process the task is complete
-            self._send_feedback({'status': 'completed'})
+           n = max(1, int(n_repeats or 1))
+           if n > 1:
+               data = np.concatenate([data] * n, axis=0)
+           sd.play(data, samplerate)
 
        except Exception as e:
            self._send_feedback({'status': 'audio_failed', 'error': str(e)})
@@ -454,6 +460,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, log_que
                 # Send message upstream to main process
                 status_conn.send({
                     'status': 'button_pressed',
+                    'block_id': getattr(executor, 'block_id', None),
                     'timestamp': now,
                     'relative_time': rel_time,
                     'stimulus_index': current_idx,
@@ -475,7 +482,7 @@ def run_presentation_manager_process(cmd_conn, status_conn, window_size, log_que
                     pyglet.app.exit()
 
                 elif command.get('command') == 'execute_presentation_plan':
-                    executor.start_plan(command.get('data', []))
+                    executor.start_plan(command.get('data', []), command.get('block_id'))
                     status_conn.send({'status': 'running'})
 
         # --- Stepping logic for plan execution ---

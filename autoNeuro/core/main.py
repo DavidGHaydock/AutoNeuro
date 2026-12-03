@@ -5,6 +5,7 @@ Main: Core experiment orchestration class
 """
 
 import os
+import shutil
 import sys
 import time
 import numpy as np
@@ -13,14 +14,14 @@ from multiprocessing import Pipe, Process
 import pyglet
 import json
 from pathlib import Path
-from numpy.linalg import lstsq
 
 from core.config import config
-from core.task_loader import TaskLoader
+from core.experiment import TaskLoader
+from core.experiment import DiscreteSpace
 
 from processing.metrics import MetricsCalculator
 
-from agent.agent import Agent
+from agent.agent import ScannerAgent
 
 from presentation.presentation_manager import run_presentation_manager_process
 
@@ -29,6 +30,7 @@ from processing.acquisition import run_acquisition_process
 from utils.logging_utils import get_log_queue, setup_logging_for_component, LoggerSetup
 from utils.error_handling import ErrorHandler
 from utils.saving_utils import create_base_results_folder, save_pickle
+from core.responses import ResponseLog, SimulatedParticipant
 
 
 class Main:
@@ -37,6 +39,11 @@ class Main:
         self.config = config
         self.base_dir = config.base_dir
         self.base_results_folder = create_base_results_folder()
+        # machine-readable marker so the console can attribute the run's folder
+        # without guessing by modification time
+        print(f"RESULTS_FOLDER: {self.base_results_folder}")
+        if getattr(config, "run_config_path", None) and os.path.exists(config.run_config_path):
+            shutil.copy(config.run_config_path, os.path.join(self.base_results_folder, "run_config.yaml"))
         
         LoggerSetup(self.base_results_folder)
         LoggerSetup.init_results_folder(self.base_results_folder)
@@ -50,11 +57,15 @@ class Main:
         
         self.quit_requested = False
         self.next_task: Optional[str] = None
+
+        self.responses = ResponseLog(self.base_results_folder)
+        self.sim_participant = (SimulatedParticipant.from_config(getattr(config, "simulated_participant", None))
+                                if config.acquisition_source == "simulated" else None)
         
         # === Display setup ===
         display = pyglet.canvas.get_display()
         screens = display.get_screens()
-        screen = screens[config.screen_number]
+        screen = screens[config.screen_number] if config.screen_number < len(screens) else screens[0]
         window_size = (screen.width, screen.height)
         
         # === PresentationManager child Process setup ===
@@ -103,7 +114,7 @@ class Main:
         self.metrics = MetricsCalculator()
         
         # === Agent ===
-        self.agent = Agent()
+        self.agent = ScannerAgent()
 
     # ==============================================================
     # INITIALISATION
@@ -118,21 +129,11 @@ class Main:
         return True
     
     def _validate_task_space(self):
-        self.logger.info(f"Task space directory: {self.config.task_space_directory}")
-        self.logger.info(f"Directory exists: {os.path.exists(self.config.task_space_directory)}")
-        
-        if os.path.exists(self.config.task_space_directory):
-            
-            modality_dirs = [
-                d for d in os.listdir(self.config.task_space_directory)
-                if os.path.isdir(os.path.join(self.config.task_space_directory, d))
-            ]
-            
-            validated = len(modality_dirs)
-            
-            self.logger.info(f"✅ Validated {validated} modality folders in task space directory.")
-            
-        self.logger.info(f"Task space loaded: {bool(self.task_space)}")
+        self.logger.info(f"Task library: {self.config.task_library_dir}; space file: {self.config.space_file}")
+        missing = [t for t in self.space.task_ids if t not in self.task_loader.library.task_ids]
+        if missing:
+            raise ValueError(f"space names tasks not in the library: {missing}")
+        self.logger.info(f"✅ All {len(self.space)} space tasks found in the task library.")
         
     # ==============================================================
     # MAIN LOOP
@@ -155,16 +156,13 @@ class Main:
             in_vol_block_ids = []
             in_vol_task_names = []
             in_vol_motion_params = []
-            in_vol_wm_vals = []
-            in_vol_csf_vals = []
+            in_vol_wm_csf_means = []  # optional SynthSeg WM/CSF nuisance means per volume
             task_design_matrices = {}
             task_blocks_visited_coords = []
             task_blocks_visited_metrics = []
             
             # get the config set number of volumes for dummy block
             expected_dummies = int(np.ceil(self.config.n_dummy_seconds/self.config.tr_in_seconds))
-            
-            dims = self.task_space["dimensions"]
             
             # ----------------
             # Task Block Loop
@@ -191,8 +189,6 @@ class Main:
                     acq_block_id = incoming_vol["block_id"]
                     acq_task_name = incoming_vol["task_name"]
                     motion_params = incoming_vol.get("motion_params", None)
-                    wm_val = incoming_vol.get("wm_val", None)
-                    csf_val = incoming_vol.get("csf_val", None)
                     
                     if motion_params is None:
                         motion_params = np.zeros(config.motion_reg_dof)
@@ -206,10 +202,9 @@ class Main:
                     in_vol_block_ids.append(acq_block_id)
                     in_vol_task_names.append(acq_task_name)
                     in_vol_motion_params.append(motion_params)
-                    in_vol_wm_vals.append(wm_val)
-                    in_vol_csf_vals.append(csf_val)
+                    in_vol_wm_csf_means.append(incoming_vol.get("wm_csf_mean"))
                     
-                    save_pickle(in_vol_data, 'm1_v1', self.base_results_folder)
+                    self._save_volume_data(in_vol_data, vol_idx, incoming_vol["data"])
                     save_pickle(in_vol_ids, 'vol_ids', self.base_results_folder)
                     save_pickle(in_vol_block_ids, 'block_ids', self.base_results_folder)
                     save_pickle(in_vol_task_names, 'task_names', self.base_results_folder)
@@ -231,12 +226,20 @@ class Main:
                             current_block_state = 'idle'
                             
                             self.logger.info("Dummy data block completed by volume count.")
-                            
+
                             # send an end block signal to acq process
                             # this sets acq internal state to idle
                             self._acq_cmd_parent.send({
                                 "command": "end_block"
                                 })
+
+                            # Block until first-volume preprocessing is confirmed complete
+                            if not self._wait_for_init_complete(
+                                in_vol_data, in_vol_ids, in_vol_block_ids,
+                                in_vol_task_names, in_vol_motion_params
+                            ):
+                                self.logger.error("[MAIN] Stopping: preprocessing did not initialise (see Acquisition.log)")
+                                break
                     
                     # --- Idle state ---
                     elif current_block_state == 'idle':
@@ -269,25 +272,27 @@ class Main:
                         elif burn_in_count >= n_burn_in_tasks:
                             self.logger.info("[MAIN] 🤖 Agent-driven task selection")
                             
+                            exclude, noise_scale = self._apply_motion_rule(in_vol_motion_params, in_vol_block_ids,
+                                                                           len(task_blocks_visited_metrics))
                             # choose next task based on agent choice
                             self.next_task = self.agent.choose_next_task(
                                 X=task_blocks_visited_coords,
                                 y=task_blocks_visited_metrics,
                                 task_space=self.task_space,
                                 burn_in_flag=False, # agent choice
-                                save_path=self.base_results_folder
+                                save_path=self.base_results_folder,
+                                noise=self.metrics.last_uncertainty,
+                                noise_scale=noise_scale, exclude=exclude,
                             )
                             
                             self.logger.info(f'[MAIN] next coord = {self.next_task}')
                         
-                        # get the metadata for the chosen task
-                        metadata = self.task_loader.get_task_file_path(self.next_task)
-                        # build a presentation plan for the chosen task
-                        plan, task_duration = self.task_loader.build_plan_from_task_params(metadata)
-                        # compute the number of expected TRs for the given task
-                        expected_vols = int(np.ceil(task_duration / self.config.tr_in_seconds))
-                        
-                        self.logger.info(f'[MAIN] expecting {expected_vols} for current task block')
+                        task = self.task_loader.get_task(self.next_task)
+                        plan, task_duration = self.task_loader.build_plan(task)
+                        hrf_column = self.task_loader.block_regressor(task)
+                        expected_vols = len(hrf_column)
+
+                        self.logger.info(f'[MAIN] expecting {expected_vols} volumes for current task block')
                         
                         # iterate the block id for the block
                         task_block_id += 1
@@ -314,17 +319,7 @@ class Main:
                         # move into the task state
                         current_block_state = 'task'
                         
-                        # grab the pregenerated design matrix from above metadata obj
-                        design_path = Path("tasks", metadata["hrf_convolved_design"])
-                        
-                        # load the design matrix
-                        design_matrix = np.load(design_path)
-                        # append the design matrix to a list per block
-                        task_design_matrices[task_block_id] = design_matrix
-
-                        if design_matrix.shape[0] > expected_vols:
-                            self.logger.warning(f'expected volumes: {expected_vols} is inconsistent with the design matrix length: design_matrix.shape[0] - assuming design_matrix length is correct.')
-                            expected_vols = design_matrix.shape[0]
+                        task_design_matrices[task_block_id] = hrf_column.reshape(-1, 1)
 
                         
                     # --- Task state ---
@@ -393,7 +388,7 @@ class Main:
                             X_const = np.ones((len(in_vol_block_ids), 1))
                             
                             # set the motion regressor for the whole time series
-                            if config.use_motion_regression:
+                            if config.use_motion_regression == True:
                                 
                                 # add one set of 0's to the start to account for the first volume offset
                                 motion_params_arr = np.vstack(in_vol_motion_params)
@@ -427,37 +422,6 @@ class Main:
                                     # don't use motion
                                 ])
                             
-                            # if you're applying segmentation, 
-                            # add the wm and csf values to the regression
-                            if config.apply_segmentation:
-
-                                wm = np.array(in_vol_wm_vals).reshape(-1, 1)
-                                csf = np.array(in_vol_csf_vals).reshape(-1, 1)
-                            
-                                # Build the space we want WM/CSF orthogonal to
-                                nuisance_base = [X_const, X_poly]
-                            
-                                if config.use_motion_regression:
-                                    nuisance_base.append(X_motion)
-                            
-                                N = np.column_stack(nuisance_base)
-                            
-                                def orth_to(A, B):
-                                    beta, *_ = lstsq(B, A, rcond=None)
-                                    resid = A - B @ beta
-                                    return resid - resid.mean()   # explicit demean AFTER projection
-                            
-                                wm_clean  = orth_to(wm, N)
-                                csf_clean = orth_to(csf, N)
-                            
-                                print("DESIGN MATRIX SHAPE")
-                                print(X.shape)
-                                X = np.concatenate((X, wm_clean, csf_clean), axis=1)
-                                print(X.shape)
-                                
-                            else:
-                                continue
-                            
                             # we need to add in a placeholder for the None objects in in_vol_data
                             # that came from dummy
                             # determine example shape from first non-None entry
@@ -474,19 +438,34 @@ class Main:
                             
                             # flatten each row to 1D
                             in_vol_data_arr = np.hstack(in_vol_data).T
-                            
+
+                            # optional SynthSeg nuisance regressors (per-volume WM/CSF means)
+                            if any(m is not None for m in in_vol_wm_csf_means):
+                                wm_mean = np.array([0.0 if m is None else float(m[0]) for m in in_vol_wm_csf_means])
+                                csf_mean = np.array([0.0 if m is None else float(m[1]) for m in in_vol_wm_csf_means])
+                                X = np.column_stack([X, wm_mean, csf_mean])
+
+                            # drop dummy volumes; they were zeros and inflated the residuals (Feb runs had them in)
+                            keep = np.array(in_vol_block_ids) != -1
+                            in_vol_data_arr = in_vol_data_arr[keep]
+                            X = X[keep]
+
                             # outputs a scalar value per task block that has been visited
-                            task_blocks_visited_metrics = self.metrics.compute_target_metric(in_vol_data_arr, X, B, self.base_results_folder)
+                            task_blocks_visited_metrics = self.metrics.compute_target_metric(
+                                in_vol_data_arr, X, B, self.base_results_folder, block_ids=np.array(in_vol_block_ids)[keep],
+                                responses=self.responses)
                             
-                            task_blocks_visited_coords.append([metadata["dimension_values"][dim] for dim in dims])
+                            task_blocks_visited_coords.append(self.space.coordinate_of(self.next_task).tolist())
                 
                     self._check_quit_signal()
  
                 else:
+                    self._drain_presentation()
                     time.sleep(0.01) # avoid busy wait for a volume
         
         except Exception as e:
-           self.logger.error(f"[MAIN] Exception in run loop: {e}")
+           import traceback
+           self.logger.error(f"[MAIN] Exception in run loop: {e}\n{traceback.format_exc()}")
    
         # Call cleanup only after experiment is done / quit
         self.cleanup()
@@ -497,51 +476,110 @@ class Main:
     # SUPPORT METHODS
     # ==============================================================
     
-    def _check_quit_signal(self) -> bool:
+    WIDE_DATA = 256
+
+    def _save_volume_data(self, in_vol_data, vol_idx, vol):
+        """Region-mean data (a few columns) keeps the m1_v1 pickle the replay tools read."""
+        n = None if vol is None else int(np.asarray(vol).size)
+        if n is None and not getattr(self, "_wide", False):
+            save_pickle(in_vol_data, 'm1_v1', self.base_results_folder)
+            return
+        if n is not None and n <= self.WIDE_DATA and not getattr(self, "_wide", False):
+            save_pickle(in_vol_data, 'm1_v1', self.base_results_folder)
+            return
+        if not getattr(self, "_wide", False):
+            self._wide, self._wide_ids = True, []
+        if n is None:
+            return
+        with open(os.path.join(self.base_results_folder, "volumes.f32"), "ab") as f:
+            f.write(np.asarray(vol, dtype=np.float32).reshape(-1).tobytes())
+        self._wide_ids.append(int(vol_idx))
+        with open(os.path.join(self.base_results_folder, "volumes.json"), "w") as f:
+            json.dump({"n_columns": n, "dtype": "float32", "vol_ids": self._wide_ids}, f)
+
+    def _apply_motion_rule(self, motion_params, block_ids, n_blocks):
+        from processing.motion import framewise_displacement, motion_per_block, motion_rule
+        thr = getattr(self.config, "motion_threshold_mm", None)
+        action = getattr(self.config, "motion_action", "drop")
+        measure = getattr(self.config, "motion_measure", "fd_max")
+        if n_blocks == 0:
+            return None, None
+        fd = framewise_displacement(motion_params)
+        per_block = motion_per_block(fd, block_ids, n_blocks, measure)
+        flagged, exclude, scale = motion_rule(per_block, thr, action)
         try:
-            if self._pres_status_parent and self._pres_status_parent.poll():
-                status = self._pres_status_parent.recv()
-    
-                # Only log — do NOT break experiment loop
-                if status.get("status") == "quit_requested":
-                    self.logger.info("[MAIN] PresentationManager requested quit (presentation ended).")
-                    return False
-    
+            with open(os.path.join(self.base_results_folder, "motion_blocks.json"), "w") as f:
+                json.dump({"measure": measure, "threshold_mm": thr, "action": action,
+                           "blocks": [{"block": b + 1, "motion": float(per_block[b]), "flagged": bool(flagged[b])} for b in range(n_blocks)]}, f)
         except Exception as e:
-            self.logger.warning(f"Error checking quit signal: {e}")
-    
+            self.logger.warning(f"[MAIN] could not save motion_blocks.json: {e}")
+        if thr is None or action == "none":
+            return None, None
+        if flagged.any():
+            self.logger.info(f"[MAIN] motion rule ({measure} > {thr} mm, {action}): blocks {[b + 1 for b in np.where(flagged)[0]]}")
+        return exclude.tolist(), scale.tolist()
+
+    def _wait_for_init_complete(self, in_vol_data, in_vol_ids, in_vol_block_ids,
+                                  in_vol_task_names, in_vol_motion_params):
+        """Wait for acquisition to confirm first-volume initialisation (registration + mask warping).
+        Drains any straggling dummy volumes that arrived before the signal."""
+        self.logger.info("[MAIN] Waiting for first-volume preprocessing initialisation...")
+        while True:
+            if self._acq_data_parent.poll(timeout=120):
+                msg = self._acq_data_parent.recv()
+                if msg is None:
+                    continue
+                if msg.get("type") == "init_complete":
+                    self.logger.info(
+                        f"[MAIN] Preprocessing initialisation confirmed "
+                        f"({msg.get('init_time_s', 0):.2f}s). Ready to begin tasks."
+                    )
+                    return True
+                elif msg.get("type") == "volume":
+                    # Straggling dummy volume — append to time series and keep waiting
+                    in_vol_data.append(msg["data"])
+                    in_vol_ids.append(msg["volume_idx"])
+                    in_vol_block_ids.append(msg["block_id"])
+                    in_vol_task_names.append(msg["task_name"])
+                    mp = msg.get("motion_params")
+                    if mp is None:
+                        mp = np.zeros(config.motion_reg_dof)
+                    in_vol_motion_params.append(mp)
+            else:
+                self.logger.error("[MAIN] Timeout (120s) waiting for init_complete from acquisition!")
+                return False
+
+    def _check_quit_signal(self) -> bool:
+        self._drain_presentation()
         return False
+
+    def _drain_presentation(self) -> None:
+        """Read every waiting presentation message."""
+        try:
+            while self._pres_status_parent and self._pres_status_parent.poll():
+                self._on_pres_status(self._pres_status_parent.recv())
+        except Exception as e:
+            self.logger.warning(f"Error reading presentation status: {e}")
+
+    def _on_pres_status(self, status: dict) -> None:
+        st = status.get("status")
+        if st == "quit_requested":
+            self.logger.info("[MAIN] PresentationManager requested quit (presentation ended).")
+            return
+        if self.responses.handle(status):
+            if st == "button_pressed":
+                self.logger.info(f"[MAIN] press in block {status.get('block_id')} ({status.get('source', 'button')})")
+            elif st == "stimulus_onset" and self.sim_participant is not None:
+                for press in self.sim_participant.respond(status):
+                    self.responses.handle(press)
 
     
     def _load_task_space(self):
-        """
-        Loads and returns the task space dictionary from a JSON file.
-        """
-        
-        task_space_file = self.config.task_space_file
-        
-        if not os.path.exists(task_space_file):
-            raise FileNotFoundError(
-                f"Task space JSON not found at: {task_space_file}\n"
-                "Check that `task_space_file` is set correctly in your config."
-            )
-            
-        with open(task_space_file, "r") as f:
-            task_space = json.load(f)
-            
-        # Optional validation
-        if "dimensions" not in task_space or "tasks" not in task_space:
-            raise ValueError(
-                f"Invalid task space JSON format in {task_space_file}.\n"
-                "Expected top-level keys: 'dimensions' and 'tasks'."
-            )
-            
-        print(
-            f"Task space loaded from {task_space_file} "
-            f"with {len(task_space['tasks'])} tasks "
-            f"over {len(task_space['dimensions'])} dimensions."
-        )
-        return task_space
+        """Loads the space file (core/space.py) and returns it as the dict the agent wrapper expects."""
+        space = DiscreteSpace.from_file(self.config.space_file)
+        self.space = space
+        print(f"Space loaded from {self.config.space_file} with {len(space)} tasks over {len(space.dimensions)} dimensions.")
+        return space.as_dict()
     
     def _send_presentation_plan(self, plan: list, block_id: int, cmd_pipe, status_pipe, logger, max_wait_time):
         """Send a presentation plan to PresentationManager and wait for 'running' status."""
@@ -549,7 +587,7 @@ class Main:
             logger.warning("PresentationManager pipes not set, cannot send plan.")
             return
         
-        cmd_pipe.send({"command": "execute_presentation_plan", "data": plan})
+        cmd_pipe.send({"command": "execute_presentation_plan", "data": plan, "block_id": block_id})
         
         # Wait for confirmation (non-blocking, but with timeout)
         start_wait = time.time()
@@ -563,6 +601,8 @@ class Main:
                 elif status.get('status') in ('failed', 'quit_requested'):
                     logger.error(f"PresentationManager failed or quit: {status}")
                     break
+                else:
+                    self._on_pres_status(status)
             time.sleep(0.1)
         else:
             logger.warning("PresentationManager did not confirm start within timeout.")
@@ -600,9 +640,6 @@ class Main:
                     
         self.logger.info("[MAIN] Pipeline cleanup completed")
         sys.exit(0)
-
-
-
 
 
 # ---------------------------------------------------------------------

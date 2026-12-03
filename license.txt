@@ -1,0 +1,34 @@
+
+NON-COMMERCIAL LICENSE AGREEMENT
+
+Version 1.0
+
+Effective Date: 17/06/26
+
+1. Grant of License
+The creator (“Licensor”) grants you (“Licensee”) a non-exclusive, worldwide, royalty-free, revocable license to use, copy, modify, and distribute the work (“Work”) solely for non-commercial purposes, subject to the terms below.
+
+2. Non-Commercial Use Defined
+“Non-commercial” means:
+
+· Personal, educational, academic, or research use.
+· Use within a not-for-profit organization or charity.
+· Any use that does not involve the generation of revenue, profit, or any form of commercial advantage, directly or indirectly.
+
+Examples of prohibited commercial uses include but are not limited to:
+
+· Selling, licensing, or sublicensing the Work or any derivative thereof.
+· Using the Work in a product or service that generates revenue (e.g., paid software, SaaS, advertising-supported apps).
+· Integrating the Work into any commercial project, even if the project itself is free to end users.
+
+3. Attribution
+You must give appropriate credit to the Licensor, provide a link to the original source (if applicable), and indicate if changes were made. You may do so in any reasonable manner, but not in any way that suggests the Licensor endorses you or your use.
+
+4. Share-Alike (Optional – remove if not wanted)
+If you remix, transform, or build upon the Work, you must distribute your contributions under the same license as the original.
+
+5. No Warranty
+The Work is provided “AS IS”, without warranty of any kind, express or implied, including but not limited to fitness for a particular purpose. The Licensor is not liable for any damages arising from use of the Work.
+
+6. Termination
+This license automatically terminates if you violate any of its terms. Upon termination, you must cease use and destroy all copies of the Work.

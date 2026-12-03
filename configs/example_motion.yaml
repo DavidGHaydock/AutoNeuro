@@ -1,0 +1,9 @@
+# Example: the motion rule on the simulated scanner. Every 2nd block the simulated head shifts 4 mm, the registration
+# measures it, and blocks whose framewise displacement exceeds 1 mm are dropped from the agent's history
+# (motion_action: downweight scales their noise instead). The agent maps the space (ivr) rather than maximising.
+space: ../spaces/default_1d.yaml
+agent: {name: gp, params: {acquisition: ivr, noise: given}}
+metric: {name: two_regions_glm_diff, params: {scale: beta}}
+run: {total_task_blocks: 5, burn_in: [rest, high_opac_checker], motion_threshold_mm: 1.0, motion_action: drop, motion_measure: fd_max}
+modality: {name: fmri, acquisition_source: simulated, tr_in_seconds: 1, n_dummy_seconds: 4, simulated_motion_mm: 4, simulated_motion_every: 2}
+presentation: {screen_number: 0}

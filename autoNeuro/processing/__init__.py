@@ -1,7 +1,1 @@
-"""
-Processing module containing data preprocessing and metric calculation functionality.
-"""
-
-from .processing import Preprocessor, FMRIProcessor
-
-__all__ = ['Preprocessor', 'FMRIProcessor'] 
+"""Acquisition, preprocessing and metrics. Nothing imported here so metrics work without ANTs."""

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoNeuro</title>
+<!-- no external resources: the console works fully offline (system fonts fall back) -->
+<link rel="stylesheet" href="/static/console.css">
+</head>
+<body>
+<div class="console">
+  <div class="status" role="status" id="status">
+    <div class="c b">AUTONEURO</div>
+    <div class="c"><i class="led" id="led-src"></i>src <span id="st-src">—</span></div>
+    <div class="c">TR <span id="st-tr">—</span></div>
+    <div class="c">space <span id="st-space">—</span></div>
+    <div class="c">agent <span id="st-agent">—</span></div>
+    <div class="c">metric <span id="st-metric">—</span></div>
+    <div class="c"><i class="led off" id="led-gad"></i>gadgetron <span id="st-gad">—</span></div>
+    <div class="fill"></div>
+    <div class="c state" id="st-state">IDLE</div>
+    <div class="c" id="st-clock">--:--:--</div>
+  </div>
+
+  <nav class="modes" aria-label="Pages">
+    <button data-page="design" aria-current="page"><span class="k">1</span>Design</button>
+    <button data-page="run"><span class="k">2</span>Run</button>
+    <button data-page="mon"><span class="k">3</span>Monitor</button>
+  </nav>
+
+  <main>
+    <!-- 1 Design -->
+    <div class="page on" id="p-design">
+      <div class="stack">
+      <section class="panel">
+        <div class="hd">tasks/ <span class="r" id="tasks-count">0</span></div>
+        <div class="bar2"><input id="task-filter" class="v grow" placeholder="filter by id or type"><span class="seg" id="task-sort"><span data-v="x" class="on">by x</span><span data-v="az">a–z</span></span></div>
+        <div class="tlist" id="task-list"></div>
+        <div class="tools"><button id="b-add">Add</button><button id="b-open">Open</button><button id="b-rescan">Rescan</button></div>
+        <form class="addform" id="addform" hidden>
+          <div class="f"><span class="k">id</span><input id="add-id" class="v" placeholder="words_1back"></div>
+          <div class="f"><span class="k">stimulus files (absolute paths, one per line)</span><textarea id="add-files" class="v" rows="3"></textarea></div>
+          <div class="row">
+            <div class="f"><span class="k">type</span><select id="add-type" class="v"><option value="">auto</option><option>visual</option><option>auditory</option></select></div>
+            <div class="f"><span class="k">dur s</span><input id="add-dur" class="v w" value="12"></div>
+            <div class="f"><span class="k">isi s</span><input id="add-isi" class="v w" value="1"></div>
+            <div class="f"><span class="k">instr s</span><input id="add-instr-dur" class="v w" value="4"></div>
+          </div>
+          <div class="f"><span class="k">instructions</span><input id="add-instr" class="v" placeholder="Shown before the block"></div>
+          <div class="row end"><button type="button" class="btn" id="add-cancel">Cancel</button><button type="submit" class="btn fill">Create</button></div>
+          <div class="err" id="add-err"></div>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="hd">search design</div>
+        <div class="list" id="agent-list"></div>
+        <div class="hd sub">metrics</div>
+        <div class="list" id="metric-list"></div>
+      </section>
+      </div>
+      <div class="stack">
+      <section class="panel">
+        <div class="hd">space <span class="r"><select id="space-select" class="inl"></select><span id="space-dirty"></span></span></div>
+        <div class="ctl">
+          <span class="f"><span class="k">axes</span><span class="seg" id="axes-seg"><span data-n="1">1</span><span data-n="2">2</span><span data-n="3">3</span></span></span>
+          <span class="f" id="axis-names"></span>
+          <span class="f"><span class="k">min</span><input id="ax-min" class="v w" value="-1"></span>
+          <span class="f"><span class="k">max</span><input id="ax-max" class="v w" value="1"></span>
+          <span class="f"><span class="k">&nbsp;</span><button class="btn" id="b-distribute">Distribute</button></span>
+          <span class="f right"><span class="k">&nbsp;</span><span class="row"><input id="space-name" class="v" style="min-width:170px"><button class="btn fill" id="b-save-space">Save</button></span></span>
+        </div>
+        <div class="scope" id="scope"></div>
+        <div class="tray" id="tray"></div>
+        <div class="det" id="task-detail"></div>
+        <div class="err" id="space-err"></div>
+      </section>
+      <section class="panel">
+        <div class="hd"><span id="agent-title">agent</span><span class="r" id="agent-desc"></span></div>
+        <div class="params" id="agent-params"></div>
+      </section>
+      <section class="panel">
+        <div class="hd"><span id="metric-title">metric</span><span class="r" id="metric-desc"></span></div>
+        <div class="params" id="metric-params"></div>
+        <div class="ctl last end"><button class="btn ghost" id="b-reset">Reset to defaults</button></div>
+      </section>
+      </div>
+    </div>
+
+    <!-- 3 Run -->
+    <div class="page" id="p-run">
+      <section class="panel">
+        <div class="hd">source</div>
+        <div class="bd"><span class="seg" id="src-seg"><span data-v="online">online</span><span data-v="offline">offline</span><span data-v="simulated">simulated</span></span></div>
+        <div class="params" id="src-kv"></div>
+        <div class="hd sub">modality</div>
+        <div class="params" id="mod-kv"></div>
+        <div class="hd sub">config <span class="r">configs/</span></div>
+        <div class="params">
+          <div class="p narrow"><div class="k">load</div><div class="ctl"><select id="config-select" class="v grow"></select></div></div>
+          <div class="p narrow"><div class="k">save as</div><div class="ctl"><input id="config-name" class="v grow"></div></div>
+          <div class="p narrow"><div class="k">screen</div><div class="ctl"><input id="cfg-screen" class="v w" value="0"></div></div>
+        </div>
+      </section>
+      <div class="stack">
+        <section class="panel">
+          <div class="hd">run <span class="r">blank keeps each task's own timings</span></div>
+          <div class="cells">
+            <div class="cell"><span class="k">stim dur</span><span class="num"><input id="r-stim" placeholder="—"><span>s</span></span></div>
+            <div class="cell"><span class="k">isi</span><span class="num"><input id="r-isi" placeholder="—"><span>s</span></span></div>
+            <div class="cell"><span class="k">instr dur</span><span class="num"><input id="r-instr" placeholder="—"><span>s</span></span></div>
+            <div class="cell"><span class="k">TR</span><span class="num"><input id="r-tr" value="1"><span>s</span></span></div>
+            <div class="cell"><span class="k">dummy</span><span class="num"><input id="r-dummy" value="4"><span>s</span></span></div>
+            <div class="cell"><span class="k">blocks</span><span class="num"><input id="r-blocks" value="20"><span>&nbsp;</span></span></div>
+          </div>
+          <div class="sumline" id="r-sum"></div>
+        </section>
+        <section class="panel">
+          <div class="hd">burn-in <span class="r" id="burnin-k">drag to reorder</span></div>
+          <div class="bd"><div class="blocks" id="burnin"></div></div>
+        </section>
+        <section class="panel">
+          <div class="hd">rules</div>
+          <div class="params">
+            <div class="p"><div class="k">motion rule<small>motion_threshold_mm · motion_action · motion_measure</small></div><div class="ctl" id="motion-rule"></div></div>
+            <div class="p"><div class="k">warm start<small>warm_start_folder · warm_start_noise_scale</small></div><div class="ctl" id="warm-start"></div></div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="bd actions">
+            <span class="dim small" id="run-note" style="margin-right:auto">results/</span>
+            <span class="dim small" id="run-dirty" style="color:var(--sig)"></span>
+            <button class="btn ghost" id="b-log">log ▾</button>
+            <button class="btn ghost" id="b-copy-log">Copy log</button>
+            <button class="btn ghost" id="b-save-log">Save log</button>
+            <button class="btn" id="b-save-config">Save config</button>
+            <button class="btn big" id="b-stop">Stop</button>
+            <button class="btn big fill" id="b-start">Start</button>
+          </div>
+          <pre class="term" id="term" hidden></pre>
+          <div class="err" id="run-err"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 4 Monitor -->
+    <div class="page one" id="p-mon">
+      <div class="ctl boxed">
+        <span class="f"><span class="k">mode</span><span class="seg" id="mon-mode"><span data-v="live" class="on">live</span><span data-v="replay">replay</span></span></span>
+        <span class="f" id="mon-live-row"><span class="k">results</span><select id="results-select" class="v" style="min-width:240px"></select></span>
+        <span class="f" id="mon-live-row2"><span class="k">refresh</span><span class="seg" id="live-seg"><span data-v="live" class="on">live</span><span data-v="off">off</span></span></span>
+        <span class="f" id="mon-replay-env"><span class="k">env</span><select id="rp-env" class="v" style="min-width:170px"><option value="recorded">recorded run</option><option value="curve">synthetic curve</option><option value="user">synthetic user space</option></select></span>
+        <span class="f" id="mon-replay-curve"><span class="k">curve</span><select id="rp-curve" class="v" style="min-width:90px"><option>peaked</option><option>ramp</option><option>flat</option></select></span>
+        <span class="f" id="mon-replay-row"><span class="k">run</span><select id="rp-run" class="v" style="min-width:240px"></select></span>
+        <span class="f" id="mon-replay-row2"><span class="k">agent</span><select id="rp-agent" class="v" style="min-width:130px"></select></span>
+        <span class="f" id="mon-replay-row5"><span class="k">&nbsp;</span><button class="btn fill" id="rp-run-btn" title="test this design: the whole episode is simulated instantly (every block), then play or scrub it with the transport below">Test design</button></span>
+        <span class="right dim small" id="mon-note"></span>
+      </div>
+      <section class="panel" id="mon-replay-settings" hidden>
+        <div class="hd">design settings <span class="r dim small">everything the loaded design runs with</span></div>
+        <div class="bd">
+          <div class="hd sub">search design</div>
+          <div class="params" id="rp-agent-params"></div>
+          <div class="hd sub">episode</div>
+          <div class="p"><div class="k">burn-in<small>comma-separated task ids · blank = automatic</small></div><div class="ctl"><input id="rp-burnin" class="v grow" placeholder="high_opac_checker, rest, slow_tap, fast_tap, low_opac_checker"></div></div>
+          <div class="p narrow"><div class="k">blocks</div><div class="ctl"><input id="rp-blocks" class="v w" placeholder="all"></div></div>
+          <div class="p narrow"><div class="k">seed</div><div class="ctl"><input id="rp-seed" class="v w" value="0"></div></div>
+          <div class="hd sub">surface</div>
+          <div class="p" id="rp-user-surface-row" hidden><div class="k">space &amp; values<small>the space the env runs on · values only for the user-space env</small></div>
+            <div class="ctl"><select id="rp-space" class="v grow"></select><input id="rp-values" class="v grow" placeholder="peak:fast_tap=3  or  task:value, task:value"></div></div>
+        </div>
+      </section>
+      <section class="panel" id="mon-transport">
+        <div class="hd" id="rp-transport-hd">transport <span class="r dim small">move through the loaded blocks</span></div>
+        <div class="bd actions">
+          <button class="btn" id="rp-step-back">|◀</button>
+          <button class="btn big" id="rp-play">▶</button>
+          <button class="btn" id="rp-step-fwd">▶|</button>
+          <input type="range" id="rp-slider" class="v grow" min="0" max="1" value="0" step="1" style="flex:1">
+          <span class="dim small" id="rp-pos">no data</span>
+          <span class="seg" id="rp-speed"><span data-v="1" class="on">×1</span><span data-v="4">×4</span></span>
+          <span class="f" id="rp-lock-wrap"><span class="k">&nbsp;</span><button class="sw" id="rp-lock" title="keep the tested design as the dashed baseline when you test the next one">🔒 baseline</button></span>
+        </div>
+      </section>
+      <div class="tiles" id="readouts"></div>
+      <div class="charts">
+        <section class="panel chart"><div class="hd">task per block <span class="r" id="ch-tasks-note"></span></div><div id="ch-tasks"></div><div class="ft" id="ch-tasks-ft"></div></section>
+        <section class="panel chart"><div class="hd">metric per block <span class="r" id="ch-metric-note"></span></div><div id="ch-metric"></div></section>
+        <section class="panel chart"><div class="hd">agent estimate across the space <span class="r" id="ch-post-note"></span></div><div id="ch-post"></div><div class="decision" id="decision"></div></section>
+        <section class="panel chart" id="ch-time-panel"><div class="hd">per volume <span class="r" id="ch-time-note"></span></div><div id="ch-time"></div></section>
+        <section class="panel chart" id="resp-panel" hidden><div class="hd">responses <span class="r" id="ch-resp-note"></span></div><div id="ch-resp"></div><div class="ft" id="ch-resp-ft"></div></section>
+
+      </div>
+    </div>
+  </main>
+
+  <div class="log" id="log"><span class="fill"></span></div>
+</div>
+<script src="/static/console.js"></script>
+</body>
+</html>
